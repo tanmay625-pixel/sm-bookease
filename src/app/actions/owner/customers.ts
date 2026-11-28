@@ -22,7 +22,7 @@ async function requireAuth() {
 }
 
 type UpsertCustomerInput = {
-  name: string;
+  name?: string | null;
   phone: string;
   email?: string | null;
 };
@@ -34,13 +34,18 @@ export async function upsertCustomer(
   await requireAuth();
   const supabase = createClerkSupabaseClient();
 
+  const cleanPhone = input.phone.replace(/\D/g, '').slice(-10);
+  if (cleanPhone.length !== 10) {
+    throw new Error('Customer contact number must be 10 digits.');
+  }
+
   // First, check if a customer with this phone already exists for this salon.
   // If they do, preserve their existing name (ignore what the owner typed).
   const { data: existing } = await supabase
     .from('customers')
     .select('*')
     .eq('salon_id', salonId)
-    .eq('phone', input.phone)
+    .eq('phone', cleanPhone)
     .single();
 
   if (existing) {
@@ -50,14 +55,14 @@ export async function upsertCustomer(
     return existing as CustomerRow;
   }
 
-  // New customer — insert with the provided name/email.
+  // New customer — insert with the provided name/email (name defaults to null).
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: inserted, error: insertError } = await (supabase as any)
     .from('customers')
     .insert({
       salon_id: salonId,
-      name: input.name,
-      phone: input.phone,
+      name: input.name?.trim() || null,
+      phone: cleanPhone,
       email: input.email ?? null,
     })
     .select()

@@ -375,7 +375,7 @@ export async function updateAppointmentStatus(
         'appointment_confirmed',  // TODO: confirm exact template name once approved
         'en',
         [
-          customer.name,
+          customer.name || 'Client',
           new Date(existing.slot_start).toLocaleString('en-IN', {
             timeZone: 'Asia/Kolkata',
             dateStyle: 'medium',

@@ -71,7 +71,7 @@ export async function getSalonClientDetail(
 
 export async function upsertSalonCustomerAsStaff(
   slug: string,
-  input: { name: string; phone: string; email?: string | null }
+  input: { name?: string | null; phone: string; email?: string | null }
 ): Promise<CustomerRow> {
   const session = await requireStaffAuth(slug);
   const supabase = createServiceSupabaseClient();
@@ -92,13 +92,13 @@ export async function upsertSalonCustomerAsStaff(
 
   if (existing) return existing as CustomerRow;
 
-  // Insert new customer
+  // Insert new customer (name defaults to null)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: inserted, error } = await (supabase as any)
     .from('customers')
     .insert({
       salon_id: session.salonId,
-      name: input.name,
+      name: input.name?.trim() || null,
       phone: cleanPhone,
       email: input.email ?? null,
     })

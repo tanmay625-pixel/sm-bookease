@@ -82,15 +82,15 @@ export type Database = {
         Row: {
           id: string;
           salon_id: string;
-          name: string;
+          name: string | null;
           phone: string;
           email: string | null;
           created_at: string;
         };
         Insert: Omit<
           Database['public']['Tables']['customers']['Row'],
-          'id' | 'created_at'
-        > & { email?: string | null };
+          'id' | 'created_at' | 'name'
+        > & { name?: string | null; email?: string | null };
         Update: Partial<Database['public']['Tables']['customers']['Insert']>;
       };
       appointments: {

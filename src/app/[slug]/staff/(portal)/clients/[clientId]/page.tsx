@@ -39,7 +39,8 @@ export default async function StaffClientDetailPage({
   );
   const upcoming = sorted.filter((a) => new Date(a.slot_start) >= new Date() && a.status !== 'cancelled');
   const past = sorted.filter((a) => new Date(a.slot_start) < new Date() || a.status === 'cancelled');
-  const initials = client.name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2);
+  const clientDisplayName = client.name || 'Client';
+  const initials = clientDisplayName.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2);
 
   return (
     <div className="p-4 md:p-6 flex flex-col gap-6 max-w-2xl">
@@ -58,7 +59,7 @@ export default async function StaffClientDetailPage({
           </AvatarFallback>
         </Avatar>
         <div>
-          <h1 className="text-lg font-semibold">{client.name}</h1>
+          <h1 className="text-lg font-semibold">{clientDisplayName}</h1>
           <div className="flex flex-col gap-0.5 mt-1">
             <span className="text-xs text-muted-foreground flex items-center gap-1">
               <Phone className="size-3" /> {client.phone}

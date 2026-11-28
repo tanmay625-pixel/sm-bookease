@@ -201,7 +201,7 @@ export async function updateStaffAppointmentStatus(
         'appointment_confirmed',
         'en',
         [
-          customer.name,
+          customer.name || 'Client',
           new Date(existing.slot_start).toLocaleString('en-IN', {
             timeZone: 'Asia/Kolkata',
             dateStyle: 'medium',

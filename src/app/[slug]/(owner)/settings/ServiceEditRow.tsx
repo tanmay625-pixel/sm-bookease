@@ -2,6 +2,11 @@
 
 import { useState, useTransition } from 'react';
 import { updateService, deleteService } from '@/app/actions/owner/services';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { Scissors, Clock, Pencil, Trash2, X } from 'lucide-react';
 
 type ServiceItem = {
   id: string;
@@ -15,6 +20,7 @@ export function ServiceEditRow({ service }: { service: ServiceItem }) {
   const [isPending, startTransition] = useTransition();
 
   function handleDelete() {
+    if (!confirm(`Are you sure you want to remove "${service.name}"?`)) return;
     startTransition(async () => {
       await deleteService(service.id);
     });
@@ -33,58 +39,113 @@ export function ServiceEditRow({ service }: { service: ServiceItem }) {
   }
 
   return (
-    <li style={{ padding: '0.5rem 0', borderBottom: '1px solid #eee' }}>
+    <li className="py-3.5 flex flex-col gap-3">
       {/* Header row — always visible */}
-      <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-        <span>
-          {service.name} — {service.duration_minutes}min — ₹{service.price}
-        </span>
-        <button
-          type="button"
-          onClick={() => setOpen((o) => !o)}
-          disabled={isPending}
-          style={{ fontSize: '0.85em', cursor: 'pointer' }}
-        >
-          {open ? 'Cancel' : 'Edit'}
-        </button>
-        <button
-          type="button"
-          onClick={handleDelete}
-          disabled={isPending}
-          style={{ marginLeft: '0.25rem' }}
-        >
-          Remove
-        </button>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="size-8 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <Scissors className="size-4" />
+          </div>
+          <div className="flex flex-col min-w-0">
+            <span className="text-sm font-medium text-foreground truncate">{service.name}</span>
+            <div className="flex items-center gap-2 mt-0.5">
+              <Badge variant="outline" className="text-[11px] font-normal gap-1 px-1.5 py-0">
+                <Clock className="size-3 text-muted-foreground" />
+                {service.duration_minutes} min
+              </Badge>
+              <Badge variant="secondary" className="text-[11px] font-semibold px-2 py-0">
+                ₹{service.price}
+              </Badge>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setOpen((o) => !o)}
+            disabled={isPending}
+            className="h-8 px-2.5 text-xs"
+          >
+            {open ? <X className="size-3.5 mr-1" /> : <Pencil className="size-3.5 mr-1" />}
+            {open ? 'Cancel' : 'Edit'}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={handleDelete}
+            disabled={isPending}
+            className="h-8 px-2 text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
+            title="Remove service"
+          >
+            <Trash2 className="size-3.5" />
+          </Button>
+        </div>
       </div>
 
       {/* Inline edit form — shown only when open */}
       {open && (
         <form
-          style={{ marginTop: '0.5rem', paddingLeft: '1rem' }}
+          className="rounded-lg border border-border bg-muted/30 p-4 flex flex-col gap-3 mt-1"
           action={handleSave}
         >
-          <input
-            name="name"
-            defaultValue={service.name}
-            required
-            style={{ marginRight: '0.5rem' }}
-          />
-          <input
-            name="duration"
-            type="number"
-            defaultValue={service.duration_minutes}
-            style={{ width: '7rem', marginRight: '0.5rem' }}
-          />
-          <input
-            name="price"
-            type="number"
-            step="0.01"
-            defaultValue={service.price}
-            style={{ width: '7rem', marginRight: '0.5rem' }}
-          />
-          <button type="submit" disabled={isPending}>
-            {isPending ? 'Saving…' : 'Save'}
-          </button>
+          <div className="text-xs font-semibold text-muted-foreground">
+            Edit Service Details
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-xs font-medium">Service Name *</Label>
+            <Input
+              name="name"
+              defaultValue={service.name}
+              required
+              placeholder="e.g. Haircut & Beard Trim"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1.5">
+              <Label className="text-xs font-medium">Duration (minutes) *</Label>
+              <Input
+                name="duration"
+                type="number"
+                defaultValue={service.duration_minutes}
+                required
+                min={1}
+                placeholder="30"
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label className="text-xs font-medium">Price (₹) *</Label>
+              <Input
+                name="price"
+                type="number"
+                step="0.01"
+                defaultValue={service.price}
+                required
+                min={0}
+                placeholder="250"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 pt-1">
+            <Button type="submit" size="sm" disabled={isPending}>
+              {isPending ? 'Saving…' : 'Save Changes'}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setOpen(false)}
+              disabled={isPending}
+            >
+              Cancel
+            </Button>
+          </div>
         </form>
       )}
     </li>

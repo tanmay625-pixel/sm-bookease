@@ -132,12 +132,11 @@ export async function requestStaffOtp(
     return { ok: false, error: 'Failed to generate OTP. Please try again.' };
   }
 
-  // Log OTP to terminal logs for testing
+  // Log OTP to terminal logs for reference/fallback
   console.log('========================================');
-  console.log(`[TESTING] Staff OTP for ${cleanPhone} at ${slug} (${reason}): ${code}`);
+  console.log(`[Staff OTP] for ${cleanPhone} at ${slug} (${reason}): ${code}`);
   console.log('========================================');
 
-  /* TEMPORARILY COMMENTED FOR TESTING — UNCOMMENT FOR PRODUCTION:
   const waPhone = `91${cleanPhone}`;
   const { success, error: waError } = await sendWhatsAppMessage(
     waPhone,
@@ -151,7 +150,6 @@ export async function requestStaffOtp(
     console.warn(`[OTP FALLBACK] Staff WhatsApp failed for ${cleanPhone} at ${slug}: ${waError}`);
     console.warn(`[OTP FALLBACK] Code: ${code}`);
   }
-  */
 
   return { ok: true };
 }

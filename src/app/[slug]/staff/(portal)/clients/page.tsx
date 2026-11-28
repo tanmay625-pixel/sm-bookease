@@ -64,11 +64,11 @@ export default async function StaffClientsPage({
               >
                 <Avatar className="h-9 w-9 shrink-0">
                   <AvatarFallback className="text-xs font-semibold bg-primary/10 text-primary">
-                    {c.name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)}
+                    {(c.name || 'Client').split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)}
                   </AvatarFallback>
                 </Avatar>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">{c.name}</p>
+                  <p className="text-sm font-medium truncate">{c.name || 'Client'}</p>
                   <p className="text-xs text-muted-foreground">{c.phone}</p>
                 </div>
                 {c.email && (

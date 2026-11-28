@@ -205,8 +205,8 @@ function StaffAppointmentForm({
       setAvailability({ available: false, conflictReason: 'This time slot has already passed.' });
       return;
     }
-    if (!isEdit && (!clientName || !clientPhone)) {
-      setError('Client name and phone are required.');
+    if (!isEdit && !clientPhone) {
+      setError('Client phone number is required.');
       return;
     }
 
@@ -232,9 +232,7 @@ function StaffAppointmentForm({
           });
         } else {
           const customer = await upsertSalonCustomerAsStaff(slug, {
-            name: clientName,
             phone: clientPhone,
-            email: clientEmail || null,
           });
           await createStaffAppointment(slug, {
             customerId: customer.id,
@@ -288,44 +286,19 @@ function StaffAppointmentForm({
 
       {/* Client details (new appointments only) */}
       {!isEdit && (
-        <fieldset className="flex flex-col gap-3">
-          <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Client</legend>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="sm-client-name" className="text-xs">Name *</Label>
-              <Input
-                id="sm-client-name"
-                value={clientName}
-                onChange={(e) => setClientName(e.target.value)}
-                placeholder="Full name"
-                required
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="sm-client-phone" className="text-xs">Phone *</Label>
-              <Input
-                id="sm-client-phone"
-                value={clientPhone}
-                onChange={(e) => setClientPhone(e.target.value)}
-                type="tel"
-                placeholder="9876543210"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={10}
-                required
-              />
-            </div>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="sm-client-email" className="text-xs">Email (optional)</Label>
-            <Input
-              id="sm-client-email"
-              type="email"
-              value={clientEmail}
-              onChange={(e) => setClientEmail(e.target.value)}
-              placeholder="client@example.com"
-            />
-          </div>
+        <fieldset className="flex flex-col gap-1.5">
+          <Label htmlFor="sm-client-phone" className="text-xs">Phone Number *</Label>
+          <Input
+            id="sm-client-phone"
+            value={clientPhone}
+            onChange={(e) => setClientPhone(e.target.value)}
+            type="tel"
+            placeholder="9876543210"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={10}
+            required
+          />
         </fieldset>
       )}
 
@@ -333,7 +306,7 @@ function StaffAppointmentForm({
       {isEdit && appointment?.customers && (
         <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 flex flex-col gap-0.5">
           <span className="text-[10px] font-semibold uppercase text-muted-foreground">Client (Read-only)</span>
-          <span className="text-sm font-medium">{appointment.customers.name}</span>
+          <span className="text-sm font-medium">{appointment.customers.name || 'No name'}</span>
           <span className="text-xs text-muted-foreground">{appointment.customers.phone}</span>
         </div>
       )}

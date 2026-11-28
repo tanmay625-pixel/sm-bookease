@@ -201,8 +201,8 @@ export function NewAppointmentModal({
       return;
     }
 
-    if (!isEdit && (!clientName || !clientPhone)) {
-      setError('Client name and phone are required.');
+    if (!isEdit && !clientPhone) {
+      setError('Client phone number is required.');
       return;
     }
     setError(null);
@@ -231,9 +231,7 @@ export function NewAppointmentModal({
           }, 1000);
         } else {
           const customer = await upsertCustomer(salonId, {
-            name: clientName,
             phone: clientPhone,
-            email: clientEmail || null,
           });
 
           await createAppointmentAsOwner({
@@ -289,67 +287,30 @@ export function NewAppointmentModal({
         ) : (
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             {/* Client details */}
-            <fieldset className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Client
-                </legend>
-                {isEdit && (
-                  <span className="text-[10px] text-muted-foreground uppercase font-medium bg-muted px-1.5 py-0.5 rounded">
-                    Read-only
-                  </span>
-                )}
+            {isEdit && appointment?.customers ? (
+              <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 flex flex-col gap-0.5">
+                <span className="text-[10px] font-semibold uppercase text-muted-foreground">Client (Read-only)</span>
+                <span className="text-sm font-medium">{appointment.customers.name || 'No name'}</span>
+                <span className="text-xs text-muted-foreground">{appointment.customers.phone}</span>
               </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="nm-client-name" className="text-xs">
-                    Name {!isEdit && '*'}
-                  </Label>
-                  <Input
-                    id="nm-client-name"
-                    value={clientName}
-                    onChange={(e) => setClientName(e.target.value)}
-                    placeholder="Full name"
-                    disabled={isEdit}
-                    required={!isEdit}
-                    className={isEdit ? 'bg-muted/50 text-muted-foreground cursor-not-allowed' : ''}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="nm-client-phone" className="text-xs">
-                    Phone {!isEdit && '*'}
-                  </Label>
-                  <Input
-                    id="nm-client-phone"
-                    value={clientPhone}
-                    onChange={(e) => setClientPhone(e.target.value)}
-                    type='tel'
-                    placeholder="9272576683"
-                    inputMode='numeric'
-                    pattern="[0-9]*"
-                    maxLength={10}
-                    disabled={isEdit}
-                    required={!isEdit}
-                    className={isEdit ? 'bg-muted/50 text-muted-foreground cursor-not-allowed' : ''}
-                  />
-                </div>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="nm-client-email" className="text-xs">
-                  Email (optional)
+            ) : (
+              <fieldset className="flex flex-col gap-1.5">
+                <Label htmlFor="nm-client-phone" className="text-xs">
+                  Phone Number *
                 </Label>
                 <Input
-                  id="nm-client-email"
-                  type="email"
-                  value={clientEmail}
-                  onChange={(e) => setClientEmail(e.target.value)}
-                  placeholder="client@example.com"
-                  disabled={isEdit}
-                  className={isEdit ? 'bg-muted/50 text-muted-foreground cursor-not-allowed' : ''}
+                  id="nm-client-phone"
+                  value={clientPhone}
+                  onChange={(e) => setClientPhone(e.target.value)}
+                  type="tel"
+                  placeholder="9876543210"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={10}
+                  required
                 />
-              </div>
-            </fieldset>
+              </fieldset>
+            )}
 
             {/* Service(s) */}
             <fieldset className="flex flex-col gap-2">

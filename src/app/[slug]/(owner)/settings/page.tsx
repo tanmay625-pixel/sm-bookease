@@ -3,25 +3,14 @@ import { getCachedOwnerSalon } from '@/lib/supabase/cached';
 import { listStaff, createStaff } from '@/app/actions/owner/staff';
 import { listServices, createService } from '@/app/actions/owner/services';
 import { updateSalonSettings } from '@/app/actions/owner/salon';
-import { StaffEditRow } from './StaffEditRow';
-import { ServiceEditRow } from './ServiceEditRow';
+import { StaffListCard } from './StaffListCard';
+import { ServiceListCard } from './ServiceListCard';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
-import { Building2, Users, Scissors } from 'lucide-react';
+import { Building2, Users, Scissors, UserPlus, Plus } from 'lucide-react';
 import { BusinessProfileForm } from './BusinessProfileForm';
-
-const DAYS = [
-  { key: 'mon', label: 'Mon' },
-  { key: 'tue', label: 'Tue' },
-  { key: 'wed', label: 'Wed' },
-  { key: 'thu', label: 'Thu' },
-  { key: 'fri', label: 'Fri' },
-  { key: 'sat', label: 'Sat' },
-  { key: 'sun', label: 'Sun' },
-];
 
 export default async function SettingsPage({
   params,
@@ -42,8 +31,13 @@ export default async function SettingsPage({
   const wh = salon.working_hours as { start: string; end: string };
 
   return (
-    <div className="p-4 md:p-6 max-w-2xl flex flex-col gap-5">
-      <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
+    <div className="p-4 md:p-6 max-w-2xl flex flex-col gap-6">
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
+        <p className="text-xs text-muted-foreground mt-0.5">
+          Manage your salon profile, team members, and offered services
+        </p>
+      </div>
 
       <Tabs defaultValue="profile">
         <TabsList className="grid w-full grid-cols-3">
@@ -70,81 +64,116 @@ export default async function SettingsPage({
         </TabsContent>
 
         {/* ── Staff ────────────────────────────────────── */}
-        <TabsContent value="staff" className="mt-4">
-          {staffList.length > 0 ? (
-            <ul className="flex flex-col divide-y divide-border mb-4">
-              {staffList.map((s) => (
-                <StaffEditRow key={s.id} staff={s} />
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-muted-foreground mb-4">No staff yet.</p>
-          )}
-
-          <Separator className="my-4" />
-
-          <form
-            className="flex flex-col gap-3"
-            action={async (formData: FormData) => {
-              'use server';
-              await createStaff(salon.id, {
-                name:  formData.get('name')  as string,
-                role:  (formData.get('role')  as string) || null,
-                email: (formData.get('contact') as string) || null,
-                phone: formData.get('phone') as string,
-              });
-            }}
-          >
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              Add staff member
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              <Input name="name"  placeholder="Name *" required />
-              <Input name="role"  placeholder="Role (optional)" />
+        <TabsContent value="staff" className="mt-4 flex flex-col gap-6">
+          {/* Add Staff Card (TOP) */}
+          <section className="rounded-xl border border-border bg-card p-5 flex flex-col gap-4">
+            <div className="border-b border-border pb-3">
+              <h2 className="text-sm font-semibold flex items-center gap-2">
+                <UserPlus className="size-4 text-muted-foreground" />
+                Add New Staff Member
+              </h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Provide the staff member&apos;s 10-digit mobile number for portal login &amp; WhatsApp verification
+              </p>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <Input name="phone" type="tel" placeholder="Phone (10 digits) *" required maxLength={10} pattern="[0-9]{10}" inputMode="numeric" />
-              <Input name="contact" type="email" placeholder="Email (optional)" />
-            </div>
-            <Button type="submit" size="sm" className="self-start">Add Staff</Button>
-          </form>
+
+            <form
+              className="flex flex-col gap-4"
+              action={async (formData: FormData) => {
+                'use server';
+                await createStaff(salon.id, {
+                  name:  formData.get('name')  as string,
+                  role:  (formData.get('role')  as string) || null,
+                  email: (formData.get('contact') as string) || null,
+                  phone: formData.get('phone') as string,
+                });
+              }}
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs font-medium">Name *</Label>
+                  <Input name="name" placeholder="Staff member name" required />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs font-medium">Role (optional)</Label>
+                  <Input name="role" placeholder="Stylist, Senior Barber, etc." />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs font-medium">Contact Phone (10 digits) *</Label>
+                  <Input
+                    name="phone"
+                    type="tel"
+                    placeholder="9876543210"
+                    required
+                    maxLength={10}
+                    pattern="[0-9]{10}"
+                    inputMode="numeric"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs font-medium">Email (optional)</Label>
+                  <Input name="contact" type="email" placeholder="staff@example.com" />
+                </div>
+              </div>
+              <Button type="submit" size="sm" className="self-start">
+                Add Staff Member
+              </Button>
+            </form>
+          </section>
+
+          {/* Staff List Card with Instant Search (BELOW) */}
+          <StaffListCard staffList={staffList} />
         </TabsContent>
 
         {/* ── Services ─────────────────────────────────── */}
-        <TabsContent value="services" className="mt-4">
-          {servicesList.length > 0 ? (
-            <ul className="flex flex-col divide-y divide-border mb-4">
-              {servicesList.map((s) => (
-                <ServiceEditRow key={s.id} service={s} />
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-muted-foreground mb-4">No services yet.</p>
-          )}
-
-          <Separator className="my-4" />
-
-          <form
-            className="flex flex-col gap-3"
-            action={async (formData: FormData) => {
-              'use server';
-              await createService(salon.id, {
-                name:             formData.get('name')     as string,
-                duration_minutes: parseInt(formData.get('duration') as string, 10),
-                price:            parseFloat(formData.get('price')    as string),
-              });
-            }}
-          >
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              Add service
-            </p>
-            <Input name="name" placeholder="Service name *" required />
-            <div className="grid grid-cols-2 gap-2">
-              <Input name="duration" type="number" placeholder="Duration (min) *" required min={1} />
-              <Input name="price"    type="number" step="0.01" placeholder="Price (₹) *" required min={0} />
+        <TabsContent value="services" className="mt-4 flex flex-col gap-6">
+          {/* Add Service Card (TOP) */}
+          <section className="rounded-xl border border-border bg-card p-5 flex flex-col gap-4">
+            <div className="border-b border-border pb-3">
+              <h2 className="text-sm font-semibold flex items-center gap-2">
+                <Plus className="size-4 text-muted-foreground" />
+                Add New Service
+              </h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Define service name, duration in minutes, and price
+              </p>
             </div>
-            <Button type="submit" size="sm" className="self-start">Add Service</Button>
-          </form>
+
+            <form
+              className="flex flex-col gap-4"
+              action={async (formData: FormData) => {
+                'use server';
+                await createService(salon.id, {
+                  name:             formData.get('name')     as string,
+                  duration_minutes: parseInt(formData.get('duration') as string, 10),
+                  price:            parseFloat(formData.get('price')    as string),
+                });
+              }}
+            >
+              <div className="flex flex-col gap-1.5">
+                <Label className="text-xs font-medium">Service Name *</Label>
+                <Input name="name" placeholder="e.g. Classic Haircut & Beard Grooming" required />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs font-medium">Duration (minutes) *</Label>
+                  <Input name="duration" type="number" placeholder="30" required min={1} />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs font-medium">Price (₹) *</Label>
+                  <Input name="price" type="number" step="0.01" placeholder="250" required min={0} />
+                </div>
+              </div>
+              <Button type="submit" size="sm" className="self-start">
+                Add Service
+              </Button>
+            </form>
+          </section>
+
+          {/* Service List Card with Instant Search (BELOW) */}
+          <ServiceListCard servicesList={servicesList} />
         </TabsContent>
       </Tabs>
     </div>
