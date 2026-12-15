@@ -105,12 +105,26 @@ export type Database = {
           status: 'pending' | 'confirmed' | 'cancelled';
           notes: string | null;
           created_by: string;
+          reminder_1h_status: 'pending' | 'processing' | 'sent' | 'skipped' | 'failed';
+          reminder_1h_sent_at: string | null;
+          reminder_15m_status: 'pending' | 'processing' | 'sent' | 'skipped' | 'failed';
+          reminder_15m_sent_at: string | null;
           created_at: string;
         };
         Insert: Omit<
           Database['public']['Tables']['appointments']['Row'],
-          'id' | 'created_at'
-        >;
+          | 'id'
+          | 'created_at'
+          | 'reminder_1h_status'
+          | 'reminder_1h_sent_at'
+          | 'reminder_15m_status'
+          | 'reminder_15m_sent_at'
+        > & {
+          reminder_1h_status?: 'pending' | 'processing' | 'sent' | 'skipped' | 'failed';
+          reminder_1h_sent_at?: string | null;
+          reminder_15m_status?: 'pending' | 'processing' | 'sent' | 'skipped' | 'failed';
+          reminder_15m_sent_at?: string | null;
+        };
         Update: Partial<
           Database['public']['Tables']['appointments']['Insert']
         >;
@@ -189,3 +203,4 @@ export type OtpCodeRow = Database['public']['Tables']['otp_codes']['Row'];
 export type MessageLogRow = Database['public']['Tables']['message_log']['Row'];
 export type AppointmentServiceRow = Database['public']['Tables']['appointment_services']['Row'];
 export type AppointmentStatus = Database['public']['Enums']['appointment_status'];
+export type ReminderStatus = Database['public']['Tables']['appointments']['Row']['reminder_1h_status'];

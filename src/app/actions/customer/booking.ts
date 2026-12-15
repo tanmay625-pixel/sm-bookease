@@ -1,9 +1,15 @@
 'use server';
 
 import { cookies } from 'next/headers';
+import { after } from 'next/server';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { verifySessionCookie } from '@/lib/otp';
 import { notifySalonMutation } from '@/lib/realtime/notify';
+import {
+  computeInitialReminderStates,
+  sendAppointmentWhatsAppNotification,
+  skipPendingReminders,
+} from '@/lib/appointment-notifications';
 import type { Database, SalonRow, ServiceRow, StaffRow } from '@/lib/supabase/types';
 import { toIST, istDateRange } from '@/lib/timezone';
 import { findConflictingStaffIds } from '@/lib/availability';
@@ -396,6 +402,7 @@ export async function createAppointmentAsCustomer(
   }
 
   // ── Insert appointment ────────────────────────────────────────────────────
+  const reminderStates = computeInitialReminderStates(slotStart);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: appointmentData, error: apptError } = await (supabase as any)
     .from('appointments')
@@ -409,6 +416,7 @@ export async function createAppointmentAsCustomer(
       status: 'pending',
       notes: input.notes ?? null,
       created_by: 'customer',
+      ...reminderStates,
     })
     .select()
     .single() as { data: AppointmentRow | null; error: { message: string } | null };
@@ -434,6 +442,12 @@ export async function createAppointmentAsCustomer(
     // Best effort, we don't throw to avoid failing the appointment if junction fails,
     // though in a real app we'd probably use an RPC/transaction.
   }
+
+  after(async () => {
+    await sendAppointmentWhatsAppNotification(appointment.id, 'booking_received').catch((err) => {
+      console.error('[createAppointmentAsCustomer] WhatsApp booking notification failed:', err);
+    });
+  });
 
   await notifySalonMutation({
     salonId: salon.id,
@@ -491,6 +505,8 @@ export async function cancelOwnAppointment(
     return { ok: false, error: `Failed to cancel appointment: ${updateErr.message}` };
   }
 
+  await skipPendingReminders(appointmentId);
+
   await notifySalonMutation({
     salonId: salon.id,
     salonSlug,
@@ -536,5 +552,9 @@ export async function listMyAppointments(salonSlug: string): Promise<
     .order('slot_start', { ascending: false });
 
   if (error) throw new Error(`Failed to load appointments: ${error.message}`);
-  return (data ?? []) as any[];
+  return (data ?? []) as (AppointmentRow & {
+    services: ServiceRow | null;
+    staff: StaffRow | null;
+    appointment_services?: { services: ServiceRow | null }[];
+  })[];
 }

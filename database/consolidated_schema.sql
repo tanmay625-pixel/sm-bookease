@@ -75,10 +75,20 @@ create table if not exists appointments (
   status appointment_status not null default 'pending',
   notes text,
   created_by text not null default 'customer',
+  reminder_1h_status text not null default 'pending' check (reminder_1h_status in ('pending', 'processing', 'sent', 'skipped', 'failed')),
+  reminder_1h_sent_at timestamptz,
+  reminder_15m_status text not null default 'pending' check (reminder_15m_status in ('pending', 'processing', 'sent', 'skipped', 'failed')),
+  reminder_15m_sent_at timestamptz,
   created_at timestamptz not null default now()
 );
 create index if not exists idx_appointments_salon_slot on appointments (salon_id, slot_start);
 create index if not exists idx_appointments_customer on appointments (customer_id);
+create index if not exists idx_appointments_reminder_1h
+  on appointments (slot_start)
+  where status in ('pending', 'confirmed') and reminder_1h_status = 'pending';
+create index if not exists idx_appointments_reminder_15m
+  on appointments (slot_start)
+  where status in ('pending', 'confirmed') and reminder_15m_status = 'pending';
 
 -- appointment_services (junction table for multi-service bookings)
 create table if not exists appointment_services (

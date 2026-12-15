@@ -4,7 +4,11 @@ import { auth } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
 import { after } from 'next/server';
 import { createClerkSupabaseClient } from '@/lib/supabase/server';
-import { sendWhatsAppMessage } from '@/lib/whatsapp';
+import {
+  computeInitialReminderStates,
+  sendAppointmentWhatsAppNotification,
+  skipPendingReminders,
+} from '@/lib/appointment-notifications';
 import { notifySalonMutation } from '@/lib/realtime/notify';
 import type { Database, CustomerRow, ServiceRow, StaffRow } from '@/lib/supabase/types';
 import { findConflictingStaffIds } from '@/lib/availability';
@@ -151,6 +155,7 @@ export async function createAppointmentAsOwner(
     }
   }
 
+  const reminderStates = computeInitialReminderStates(input.slotStart);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: apptData, error } = await (supabase as any)
     .from('appointments')
@@ -164,6 +169,7 @@ export async function createAppointmentAsOwner(
       notes: input.notes ?? null,
       status: 'pending',
       created_by: userId, // owner's Clerk ID
+      ...reminderStates,
     })
     .select()
     .single() as { data: AppointmentRow | null; error: { message: string } | null };
@@ -294,6 +300,12 @@ export async function updateAppointmentDetails(
   }
   if (input.slotStart) updates.slot_start = input.slotStart;
   if (input.slotEnd) updates.slot_end = input.slotEnd;
+  if (
+    input.slotStart &&
+    new Date(input.slotStart).getTime() !== new Date(existing.slot_start).getTime()
+  ) {
+    Object.assign(updates, computeInitialReminderStates(input.slotStart));
+  }
   if (input.staffId !== undefined) updates.staff_id = assignedStaffId;
   if (input.notes !== undefined) updates.notes = input.notes;
 
@@ -357,16 +369,16 @@ export async function updateAppointmentStatus(
   await requireAuth();
   const supabase = createClerkSupabaseClient();
 
-  // Fetch the appointment first so we can get customer phone + service info for the WA message
+  // Fetch the appointment first to verify existence and resolve relations
   const { data: existingData } = await supabase
     .from('appointments')
-    .select('*, customers(*), services(*)')
+    .select('id, salon_id, staff_id, customer_id')
     .eq('id', appointmentId)
     .single();
-  const existing = existingData as (AppointmentRow & {
-    customers: CustomerRow | null;
-    services: { name: string } | null;
-  }) | null;
+  const existing = existingData as Pick<
+    AppointmentRow,
+    'id' | 'salon_id' | 'staff_id' | 'customer_id'
+  > | null;
 
   if (!existing) throw new Error('Appointment not found');
 
@@ -378,31 +390,19 @@ export async function updateAppointmentStatus(
 
   if (error) throw new Error(`Failed to update appointment status: ${error.message}`);
 
+  if (status === 'cancelled') {
+    await skipPendingReminders(appointmentId);
+  }
+
   // Send WhatsApp confirmation asynchronously after returning the action response
   if (status === 'confirmed') {
-    const customer = existing.customers as CustomerRow | null;
-    if (customer?.phone) {
-      after(async () => {
-        // TODO: confirm exact template name once approved by Meta
-        await sendWhatsAppMessage(
-          customer.phone,
-          'appointment_confirmed',  // TODO: confirm exact template name once approved
-          'en',
-          [
-            customer.name || 'Client',
-            new Date(existing.slot_start).toLocaleString('en-IN', {
-              timeZone: 'Asia/Kolkata',
-              dateStyle: 'medium',
-              timeStyle: 'short',
-            }),
-          ],
-          existing.salon_id
-        ).catch((err) => {
-          // Non-fatal — log but don't fail the status update
+    after(async () => {
+      await sendAppointmentWhatsAppNotification(appointmentId, 'appointment_confirmed').catch(
+        (err) => {
           console.error('[updateAppointmentStatus] WhatsApp send failed:', err);
-        });
-      });
-    }
+        }
+      );
+    });
   }
 
   await notifySalonMutation({

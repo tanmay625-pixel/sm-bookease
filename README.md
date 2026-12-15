@@ -31,6 +31,10 @@ Copy `.env.local` and fill in every value. The table below explains what each va
 | `WHATSAPP_PHONE_NUMBER_ID` | ⚠️ prod only | Meta for Developers → WhatsApp → API Setup | Same as above |
 | `WHATSAPP_BUSINESS_ACCOUNT_ID` | ⚠️ prod only | Meta for Developers → WhatsApp → Business Account ID | Same as above |
 | `WHATSAPP_WEBHOOK_VERIFY_TOKEN` | ⚠️ prod only | Any random string you choose | Meta webhook verification GET fails |
+| `CRON_SECRET` | ⚠️ reminders | Random secret (`openssl rand -base64 32`) matching `x-cron-secret` in `pg_cron` | `/api/cron/reminders` returns 500/401 |
+| `WHATSAPP_TEMPLATE_BOOKING_RECEIVED` | Optional | Meta template name (defaults to `booking_received`) | Uses default name `booking_received` |
+| `WHATSAPP_TEMPLATE_APPOINTMENT_CONFIRMED` | Optional | Meta template name (defaults to `appointment_confirmed`) | Uses default name `appointment_confirmed` |
+| `WHATSAPP_TEMPLATE_APPOINTMENT_REMINDER` | Optional | Meta template name (defaults to `appointment_reminder`) | Uses default name `appointment_reminder` |
 
 ### Generating CUSTOMER_SESSION_SECRET
 
@@ -49,7 +53,7 @@ Paste the output as the value of `CUSTOMER_SESSION_SECRET` in `.env.local` and i
 ## Database Setup
 
 1. Create a Supabase project.
-2. In the SQL Editor, run `database/schema.sql` in full.
+2. In the SQL Editor, run `database/schema.sql` in full (or `database/consolidated_schema.sql`), plus `database/migration_whatsapp_reminders.sql` (update `YOUR_APP_URL` and `YOUR_CRON_SECRET` in the `pg_cron` section before running).
 3. Create a Clerk JWT template named `supabase` that sets `role = 'authenticated'` and `sub = user.id`. This is what the owner Supabase client uses for RLS.
 
 ---
