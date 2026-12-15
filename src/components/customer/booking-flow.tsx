@@ -1,8 +1,10 @@
 'use client';
 
 import { useState, useTransition, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { checkSlotAvailability, createAppointmentAsCustomer } from '@/app/actions/customer/booking';
+import { SALON_REFRESH_EVENT } from '@/lib/realtime/salon-sync';
 import { TokenStubCard } from '@/components/token-stub-card';
 import type { ServiceRow, StaffRow, AppointmentRow } from '@/lib/supabase/types';
 import { formatISTTime, formatISTDate, todayIST, toIST, currentTimeIST } from '@/lib/timezone';
@@ -57,6 +59,7 @@ export function BookingFlow({
   initialParams,
   timeFormat = '12h',
 }: BookingFlowProps) {
+  const router = useRouter();
   const today = todayIST();
 
   // Resolve initial state if restored from sign-in redirection
@@ -130,6 +133,22 @@ export function BookingFlow({
     return () => clearTimeout(timer);
   }, [step, slug, date, selectedTime, selectedStaff, selectedServices, totalDuration]);
 
+  // Re-check slot availability when returning to tab on step 3 or 4
+  useEffect(() => {
+    if ((step !== 3 && step !== 4) || selectedServices.length === 0 || booked) return;
+
+    function handleSalonRefresh() {
+      const staffIdOrAny =
+        selectedStaff === 'any' || !selectedStaff ? 'any' : selectedStaff.id;
+      void checkSlotAvailability(slug, staffIdOrAny, date, selectedTime, totalDuration)
+        .then(setAvailability)
+        .catch(() => {});
+    }
+
+    window.addEventListener(SALON_REFRESH_EVENT, handleSalonRefresh);
+    return () => window.removeEventListener(SALON_REFRESH_EVENT, handleSalonRefresh);
+  }, [step, slug, date, selectedTime, selectedStaff, selectedServices.length, totalDuration, booked]);
+
   function goToStep3() {
     if (selectedServices.length === 0) return;
     setStep(3);
@@ -162,6 +181,7 @@ export function BookingFlow({
           slotStart: slotStartISO,
         });
         setBooked(appt);
+        router.refresh();
       } catch (err) {
         setBookingError(
           err instanceof Error ? err.message : 'Booking failed — please try again.'

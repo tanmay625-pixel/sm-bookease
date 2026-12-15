@@ -1,7 +1,9 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useOptimistic, useState, useTransition } from 'react';
 import { updateStaff, deleteStaff } from '@/app/actions/owner/staff';
+import { markLocalMutation } from '@/lib/realtime/salon-sync';
+import { useToast } from '@/components/ui/toaster';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -16,32 +18,71 @@ type StaffItem = {
   email: string | null;
 };
 
+type OptimisticStaffState = StaffItem & { deleted?: boolean };
+
 export function StaffEditRow({ staff }: { staff: StaffItem }) {
+  const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [phoneChanged, setPhoneChanged] = useState(false);
   const [currentPhone, setCurrentPhone] = useState(staff.phone);
+  const [optimisticStaff, setOptimisticStaff] = useOptimistic<
+    OptimisticStaffState,
+    OptimisticStaffState
+  >(staff, (_, next) => next);
+
+  if (optimisticStaff.deleted) return null;
 
   function handleDelete() {
-    if (!confirm(`Are you sure you want to remove ${staff.name}?`)) return;
+    if (!confirm(`Are you sure you want to remove ${optimisticStaff.name}?`)) return;
+    markLocalMutation('staff');
     startTransition(async () => {
-      await deleteStaff(staff.id);
+      setOptimisticStaff({ ...optimisticStaff, deleted: true });
+      try {
+        await deleteStaff(staff.id);
+        toast.success('Staff member removed');
+      } catch (err) {
+        toast.error(
+          'Failed to remove staff member',
+          err instanceof Error ? err.message : 'Please try again.'
+        );
+      }
     });
   }
 
   function handleSave(formData: FormData) {
     const rawPhone = formData.get('phone') as string;
     const cleanPhone = rawPhone.replace(/\D/g, '').slice(-10);
+    const nextName = formData.get('name') as string;
+    const nextRole = (formData.get('role') as string) || null;
+    const nextEmail = (formData.get('email') as string) || null;
+
+    markLocalMutation('staff');
+    setOpen(false);
     startTransition(async () => {
-      await updateStaff(staff.id, {
-        name: formData.get('name') as string,
-        role: (formData.get('role') as string) || null,
+      setOptimisticStaff({
+        id: staff.id,
+        name: nextName,
+        role: nextRole,
         phone: cleanPhone,
-        email: (formData.get('email') as string) || null,
+        email: nextEmail,
       });
-      setPhoneChanged(false);
-      setCurrentPhone(cleanPhone);
-      setOpen(false);
+      try {
+        await updateStaff(staff.id, {
+          name: nextName,
+          role: nextRole,
+          phone: cleanPhone,
+          email: nextEmail,
+        });
+        setPhoneChanged(false);
+        setCurrentPhone(cleanPhone);
+        toast.success('Staff member updated');
+      } catch (err) {
+        toast.error(
+          'Failed to update staff member',
+          err instanceof Error ? err.message : 'Please try again.'
+        );
+      }
     });
   }
 
@@ -55,22 +96,22 @@ export function StaffEditRow({ staff }: { staff: StaffItem }) {
           </div>
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-medium text-foreground truncate">{staff.name}</span>
-              {staff.role && (
+              <span className="text-sm font-medium text-foreground truncate">{optimisticStaff.name}</span>
+              {optimisticStaff.role && (
                 <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
-                  {staff.role}
+                  {optimisticStaff.role}
                 </Badge>
               )}
             </div>
             <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5">
               <span className="flex items-center gap-1 font-mono">
                 <Phone className="size-3" />
-                +91 {staff.phone}
+                +91 {optimisticStaff.phone}
               </span>
-              {staff.email && (
+              {optimisticStaff.email && (
                 <span className="hidden sm:flex items-center gap-1 truncate">
                   <Mail className="size-3" />
-                  {staff.email}
+                  {optimisticStaff.email}
                 </span>
               )}
             </div>

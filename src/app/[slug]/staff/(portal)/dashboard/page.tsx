@@ -1,15 +1,9 @@
-import { redirect } from 'next/navigation';
-import { requireStaffSession } from '@/lib/staff-session';
 import { listStaffAppointments } from '@/app/actions/staff/appointments';
-import { listServices } from '@/app/actions/owner/services';
-import { listStaff } from '@/app/actions/owner/staff';
-import { createServiceSupabaseClient } from '@/lib/supabase/service';
-import { TokenStubCard } from '@/components/token-stub-card';
-import { StaffAppointmentStatusActions } from '@/components/staff/staff-appointment-status-actions';
+import { getStaffSalonMeta } from '@/app/actions/staff/salon';
+import { StaffAppointmentCard } from '@/components/staff/staff-appointment-card';
 import { StaffNewAppointmentTrigger } from '@/components/staff/staff-new-appointment-trigger';
 import { CalendarDays, Clock, Users, XCircle } from 'lucide-react';
 import { todayIST, formatISTDate, toIST } from '@/lib/timezone';
-import type { SalonRow } from '@/lib/supabase/types';
 
 export default async function StaffDashboardPage({
   params,
@@ -17,21 +11,11 @@ export default async function StaffDashboardPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const session = await requireStaffSession(slug);
+  const { session, salon, services, staff: allStaff } = await getStaffSalonMeta(slug);
 
   const today = todayIST();
 
-  // Fetch salon info (for working hours etc.)
-  const supabase = createServiceSupabaseClient();
-  const { data: salonData } = await supabase
-    .from('salons')
-    .select('*')
-    .eq('id', session.salonId)
-    .single();
-  const salon = salonData as SalonRow | null;
-  if (!salon) redirect(`/${slug}/staff/login`);
-
-  const [todayAppts, weekAppts, services, allStaff] = await Promise.all([
+  const [todayAppts, weekAppts] = await Promise.all([
     listStaffAppointments(slug, {
       dateFrom: `${today}T00:00:00Z`,
       dateTo:   `${today}T23:59:59Z`,
@@ -44,8 +28,6 @@ export default async function StaffDashboardPage({
         return d.toISOString().split('T')[0] + 'T23:59:59Z';
       })(),
     }),
-    listServices(session.salonId),
-    listStaff(session.salonId),
   ]);
 
   const pending   = todayAppts.filter((a) => a.status === 'pending');
@@ -111,22 +93,16 @@ export default async function StaffDashboardPage({
         ) : (
           <div className="flex flex-col gap-3">
             {todayAppts.map((appt) => (
-              <TokenStubCard
+              <StaffAppointmentCard
                 key={appt.id}
                 appointment={appt}
-                compact
-                actions={
-                  <StaffAppointmentStatusActions
-                    appointment={appt}
-                    slug={slug}
-                    salonId={session.salonId}
-                    staffId={session.staffId}
-                    staff={staffForModal}
-                    services={services}
-                    workingHours={wh}
-                    timeFormat={salon.time_format as '12h' | '24h'}
-                  />
-                }
+                slug={slug}
+                salonId={session.salonId}
+                staffId={session.staffId}
+                staff={staffForModal}
+                services={services}
+                workingHours={wh}
+                timeFormat={salon.time_format as '12h' | '24h'}
               />
             ))}
           </div>

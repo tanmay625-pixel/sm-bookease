@@ -1,7 +1,7 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { notifySalonMutation } from '@/lib/realtime/notify';
 import {
   requireStaffSession,
   validateStaffPassword,
@@ -95,7 +95,14 @@ export async function updateStaffProfile(
 
   if (error) return { ok: false, error: `Failed to update profile: ${error.message}` };
 
-  revalidatePath('/[slug]/staff/settings', 'page');
+  await notifySalonMutation({
+    salonId: session.salonId,
+    salonSlug: slug,
+    entity: 'staff',
+    action: 'updated',
+    actor: 'staff',
+    staffId: session.staffId,
+  });
   return { ok: true };
 }
 

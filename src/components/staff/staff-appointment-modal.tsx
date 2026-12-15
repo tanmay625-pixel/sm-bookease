@@ -23,6 +23,8 @@ import {
 import { upsertSalonCustomerAsStaff } from '@/app/actions/staff/clients';
 import { createStaffAppointment, updateStaffAppointmentDetails } from '@/app/actions/staff/appointments';
 import { checkSlotAvailability } from '@/app/actions/customer/booking';
+import { markLocalMutation } from '@/lib/realtime/salon-sync';
+import { useToast } from '@/components/ui/toaster';
 import type { StaffRow, ServiceRow } from '@/lib/supabase/types';
 import type { AppointmentWithRelations } from '@/components/token-stub-card';
 import {
@@ -96,9 +98,9 @@ function StaffAppointmentForm({
   timeFormat = '12h',
 }: StaffAppointmentModalProps) {
   const router = useRouter();
+  const { toast } = useToast();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
   const [editConfirmed, setEditConfirmed] = useState(false);
 
   const isEdit = Boolean(appointment);
@@ -217,6 +219,7 @@ function StaffAppointmentForm({
     }
 
     setError(null);
+    markLocalMutation('appointment');
     startTransition(async () => {
       try {
         const slotStartObj = toIST(date, selectedTime);
@@ -230,6 +233,7 @@ function StaffAppointmentForm({
             slotEnd: slotEndObj.toISOString(),
             notes: notes || null,
           });
+          toast.success('Appointment updated');
         } else {
           const customer = await upsertSalonCustomerAsStaff(slug, {
             phone: clientPhone,
@@ -241,27 +245,17 @@ function StaffAppointmentForm({
             slotEnd: slotEndObj.toISOString(),
             notes: notes || undefined,
           });
+          toast.success('Appointment created');
         }
 
-        setSuccess(true);
         onSuccess?.();
         router.refresh();
-        setTimeout(() => onOpenChange(false), 1200);
+        onOpenChange(false);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Something went wrong.');
         setEditConfirmed(false);
       }
     });
-  }
-
-  if (success) {
-    return (
-      <div className="py-8 text-center">
-        <p className="text-sm font-medium text-emerald-600">
-          ✓ {isEdit ? 'Appointment updated successfully' : 'Appointment created successfully'}
-        </p>
-      </div>
-    );
   }
 
   return (

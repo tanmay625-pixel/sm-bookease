@@ -4,7 +4,6 @@ import { listAppointments } from '@/app/actions/owner/appointments';
 import { listStaff } from '@/app/actions/owner/staff';
 import { listServices } from '@/app/actions/owner/services';
 import { AppointmentCardWithDetails } from '@/components/owner/appointment-card-with-details';
-import { AppointmentStatusActions } from '@/components/owner/appointment-status-actions';
 import { NewAppointmentTrigger } from './NewAppointmentTrigger';
 import { CalendarDays, Clock, Users, XCircle } from 'lucide-react';
 import { todayIST, formatISTDate, toIST } from '@/lib/timezone';
@@ -115,19 +114,7 @@ export default async function DashboardPage({
                 services={services}
                 workingHours={salon.working_hours as { start: string; end: string } | undefined}
                 timeFormat={salon.time_format || '12h'}
-                actions={
-                  a.status !== 'cancelled' ? (
-                    <AppointmentStatusActions
-                      appointment={a}
-                      slug={slug}
-                      salonId={salon.id}
-                      staff={staff}
-                      services={services}
-                      workingHours={salon.working_hours as { start: string; end: string }}
-                      timeFormat={salon.time_format || '12h'}
-                    />
-                  ) : undefined
-                }
+                showStatusActions
               />
             ))}
           </div>

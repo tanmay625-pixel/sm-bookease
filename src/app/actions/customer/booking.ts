@@ -1,9 +1,9 @@
 'use server';
 
 import { cookies } from 'next/headers';
-import { revalidatePath } from 'next/cache';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { verifySessionCookie } from '@/lib/otp';
+import { notifySalonMutation } from '@/lib/realtime/notify';
 import type { Database, SalonRow, ServiceRow, StaffRow } from '@/lib/supabase/types';
 import { toIST, istDateRange } from '@/lib/timezone';
 import { findConflictingStaffIds } from '@/lib/availability';
@@ -435,7 +435,15 @@ export async function createAppointmentAsCustomer(
     // though in a real app we'd probably use an RPC/transaction.
   }
 
-  revalidatePath(`/${salonSlug}/history`, 'page');
+  await notifySalonMutation({
+    salonId: salon.id,
+    salonSlug,
+    entity: 'appointment',
+    action: 'created',
+    actor: 'customer',
+    staffId: assignedStaffId,
+    clientId: resolvedCustomer.id,
+  });
   return appointment;
 }
 
@@ -483,9 +491,15 @@ export async function cancelOwnAppointment(
     return { ok: false, error: `Failed to cancel appointment: ${updateErr.message}` };
   }
 
-  revalidatePath(`/${salonSlug}/history`, 'page');
-  revalidatePath(`/${salonSlug}/appointments`, 'page');
-  revalidatePath(`/${salonSlug}/dashboard`, 'page');
+  await notifySalonMutation({
+    salonId: salon.id,
+    salonSlug,
+    entity: 'appointment',
+    action: 'status_changed',
+    actor: 'customer',
+    staffId: appointment.staff_id,
+    clientId: appointment.customer_id,
+  });
 
   return { ok: true };
 }

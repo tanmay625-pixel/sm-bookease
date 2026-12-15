@@ -4,6 +4,7 @@ import { UserButton } from '@clerk/nextjs';
 import { OwnerSidebarNav, OwnerMobileNav } from '@/components/owner/owner-nav';
 import { Scissors } from 'lucide-react';
 import { ModeToggle } from '@/components/ui/theme-toggle';
+import { SalonRealtimeListener } from '@/components/realtime/salon-realtime-listener';
 
 /**
  * Owner route group layout.
@@ -86,6 +87,7 @@ export default async function OwnerLayout({
 
       {/* ── Main content ─────────────────────────────────── */}
       <main className="flex-1 overflow-auto pt-14 pb-16 md:pt-0 md:pb-0">
+        <SalonRealtimeListener salonId={salon.id} portal="owner" />
         {children}
       </main>
     </div>

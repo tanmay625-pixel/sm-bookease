@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useOptimistic, useState, useTransition } from 'react';
 import { TokenStubCard } from '@/components/token-stub-card';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,8 +12,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { cancelOwnAppointment } from '@/app/actions/customer/booking';
-import { useRouter } from 'next/navigation';
-import type { AppointmentRow, ServiceRow, StaffRow } from '@/lib/supabase/types';
+import { useToast } from '@/components/ui/toaster';
+import type { AppointmentRow, AppointmentStatus, ServiceRow, StaffRow } from '@/lib/supabase/types';
 import { XCircle, AlertCircle } from 'lucide-react';
 import { formatISTTime, formatISTDate } from '@/lib/timezone';
 
@@ -32,10 +32,14 @@ export function CustomerAppointmentItem({
   appointment,
   isUpcoming = false,
 }: CustomerAppointmentItemProps) {
-  const router = useRouter();
+  const { toast } = useToast();
   const [openCancel, setOpenCancel] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [optimisticStatus, setOptimisticStatus] = useOptimistic<
+    AppointmentStatus,
+    AppointmentStatus
+  >(appointment.status, (_, next) => next);
 
   const formattedDate = formatISTDate(appointment.slot_start);
   const formattedTime = formatISTTime(appointment.slot_start);
@@ -52,19 +56,23 @@ export function CustomerAppointmentItem({
 
   function handleConfirmCancel() {
     setError(null);
+    setOpenCancel(false);
     startTransition(async () => {
+      setOptimisticStatus('cancelled');
       const res = await cancelOwnAppointment(slug, appointment.id);
       if (!res.ok) {
-        setError(res.error ?? 'Failed to cancel appointment');
+        const msg = res.error ?? 'Failed to cancel appointment';
+        setError(msg);
+        toast.error('Could not cancel appointment', msg);
         return;
       }
-      setOpenCancel(false);
-      router.refresh();
+      toast.success('Appointment cancelled');
     });
   }
 
   const enriched = {
     ...appointment,
+    status: optimisticStatus,
     customers: null,
     services: appointment.services,
     appointment_services: appointment.appointment_services,
@@ -77,7 +85,7 @@ export function CustomerAppointmentItem({
         appointment={enriched}
         compact={!isUpcoming}
         actions={
-          isUpcoming && appointment.status !== 'cancelled' ? (
+          isUpcoming && optimisticStatus !== 'cancelled' ? (
             <Button
               variant="outline"
               size="sm"

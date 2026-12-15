@@ -85,3 +85,32 @@ export function currentTimeIST(minuteStep = 5): string {
   
   return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
 }
+
+/**
+ * Extracts the IST calendar date (YYYY-MM-DD) from a Date or ISO string.
+ */
+export function getISTDateKey(dateOrIso: Date | string): string {
+  const d = typeof dateOrIso === 'string' ? new Date(dateOrIso) : dateOrIso;
+  const istTime = new Date(d.getTime() + IST_OFFSET_MINUTES * 60 * 1000);
+  return istTime.toISOString().split('T')[0];
+}
+
+/**
+ * Adds a whole number of days to a YYYY-MM-DD date string and returns YYYY-MM-DD.
+ */
+export function addDaysToDateKey(dateKey: string, days: number): string {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  const d = new Date(Date.UTC(year, month - 1, day + days));
+  return d.toISOString().split('T')[0];
+}
+
+/**
+ * Returns the Monday (YYYY-MM-DD) of the IST week containing the given date key.
+ */
+export function getMondayDateKey(dateKey: string): string {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  const d = new Date(Date.UTC(year, month - 1, day));
+  const dayOfWeek = d.getUTCDay(); // 0=Sun ... 6=Sat
+  const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  return addDaysToDateKey(dateKey, mondayOffset);
+}

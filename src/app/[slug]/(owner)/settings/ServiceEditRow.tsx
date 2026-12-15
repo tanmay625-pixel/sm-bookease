@@ -1,7 +1,9 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useOptimistic, useState, useTransition } from 'react';
 import { updateService, deleteService } from '@/app/actions/owner/services';
+import { markLocalMutation } from '@/lib/realtime/salon-sync';
+import { useToast } from '@/components/ui/toaster';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -15,26 +17,63 @@ type ServiceItem = {
   price: number;
 };
 
+type OptimisticServiceState = ServiceItem & { deleted?: boolean };
+
 export function ServiceEditRow({ service }: { service: ServiceItem }) {
+  const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const [optimisticService, setOptimisticService] = useOptimistic<
+    OptimisticServiceState,
+    OptimisticServiceState
+  >(service, (_, next) => next);
+
+  if (optimisticService.deleted) return null;
 
   function handleDelete() {
-    if (!confirm(`Are you sure you want to remove "${service.name}"?`)) return;
+    if (!confirm(`Are you sure you want to remove "${optimisticService.name}"?`)) return;
+    markLocalMutation('service');
     startTransition(async () => {
-      await deleteService(service.id);
+      setOptimisticService({ ...optimisticService, deleted: true });
+      try {
+        await deleteService(service.id);
+        toast.success('Service removed');
+      } catch (err) {
+        toast.error(
+          'Failed to remove service',
+          err instanceof Error ? err.message : 'Please try again.'
+        );
+      }
     });
   }
 
   function handleSave(formData: FormData) {
+    const nextName = formData.get('name') as string;
+    const nextDuration = parseInt(formData.get('duration') as string, 10);
+    const nextPrice = parseFloat(formData.get('price') as string);
+
+    markLocalMutation('service');
+    setOpen(false);
     startTransition(async () => {
-      await updateService(service.id, {
-        name: formData.get('name') as string,
-        duration_minutes: parseInt(formData.get('duration') as string, 10),
-        price: parseFloat(formData.get('price') as string),
+      setOptimisticService({
+        id: service.id,
+        name: nextName,
+        duration_minutes: nextDuration,
+        price: nextPrice,
       });
-      // Collapse after the server action + revalidation cycle completes
-      setOpen(false);
+      try {
+        await updateService(service.id, {
+          name: nextName,
+          duration_minutes: nextDuration,
+          price: nextPrice,
+        });
+        toast.success('Service updated');
+      } catch (err) {
+        toast.error(
+          'Failed to update service',
+          err instanceof Error ? err.message : 'Please try again.'
+        );
+      }
     });
   }
 
@@ -47,14 +86,14 @@ export function ServiceEditRow({ service }: { service: ServiceItem }) {
             <Scissors className="size-4" />
           </div>
           <div className="flex flex-col min-w-0">
-            <span className="text-sm font-medium text-foreground truncate">{service.name}</span>
+            <span className="text-sm font-medium text-foreground truncate">{optimisticService.name}</span>
             <div className="flex items-center gap-2 mt-0.5">
               <Badge variant="outline" className="text-[11px] font-normal gap-1 px-1.5 py-0">
                 <Clock className="size-3 text-muted-foreground" />
-                {service.duration_minutes} min
+                {optimisticService.duration_minutes} min
               </Badge>
               <Badge variant="secondary" className="text-[11px] font-semibold px-2 py-0">
-                ₹{service.price}
+                ₹{optimisticService.price}
               </Badge>
             </div>
           </div>

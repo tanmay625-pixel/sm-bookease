@@ -1,10 +1,10 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { revalidatePath } from 'next/cache';
 import { getCachedAuth } from '@/lib/supabase/cached';
 import { createClerkSupabaseClient } from '@/lib/supabase/server';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { notifySalonMutation } from '@/lib/realtime/notify';
 import type { Database } from '@/lib/supabase/types';
 
 type StaffRow = Database['public']['Tables']['staff']['Row'];
@@ -54,7 +54,13 @@ export async function createStaff(
     throw new Error(`Failed to create staff: ${error?.message ?? 'unknown'}`);
   }
 
-  revalidatePath('/[slug]/(owner)/settings', 'page');
+  await notifySalonMutation({
+    salonId,
+    entity: 'staff',
+    action: 'created',
+    actor: 'owner',
+    staffId: created.id,
+  });
   return created;
 }
 
@@ -82,7 +88,7 @@ export async function updateStaff(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: existing } = await (serviceClient as any)
       .from('staff')
-      .select('phone, session_version')
+      .select('phone, session_version, salon_id')
       .eq('id', staffId)
       .single();
 
@@ -100,7 +106,13 @@ export async function updateStaff(
         .eq('id', staffId);
 
       if (resetErr) throw new Error(`Failed to update staff: ${resetErr.message}`);
-      revalidatePath('/[slug]/(owner)/settings', 'page');
+      await notifySalonMutation({
+        salonId: existing.salon_id,
+        entity: 'staff',
+        action: 'updated',
+        actor: 'owner',
+        staffId,
+      });
       return;
     }
   }
@@ -108,13 +120,23 @@ export async function updateStaff(
   // Normal update (no phone change, or phone unchanged)
   // RLS ensures only the owner can update staff in their salon
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { error } = await (supabase as any)
+  const { data: updated, error } = await (supabase as any)
     .from('staff')
     .update(cleanPhone !== undefined ? { ...data, phone: cleanPhone } : data)
-    .eq('id', staffId);
+    .eq('id', staffId)
+    .select('salon_id')
+    .maybeSingle() as { data: { salon_id: string } | null; error: { message: string } | null };
 
   if (error) throw new Error(`Failed to update staff: ${error.message}`);
-  revalidatePath('/[slug]/(owner)/settings', 'page');
+  if (updated?.salon_id) {
+    await notifySalonMutation({
+      salonId: updated.salon_id,
+      entity: 'staff',
+      action: 'updated',
+      actor: 'owner',
+      staffId,
+    });
+  }
 }
 
 export async function deleteStaff(staffId: string): Promise<void> {
@@ -122,11 +144,21 @@ export async function deleteStaff(staffId: string): Promise<void> {
   const supabase = createClerkSupabaseClient();
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { error } = await (supabase as any)
+  const { data: deleted, error } = await (supabase as any)
     .from('staff')
     .delete()
-    .eq('id', staffId);
+    .eq('id', staffId)
+    .select('salon_id')
+    .maybeSingle() as { data: { salon_id: string } | null; error: { message: string } | null };
 
   if (error) throw new Error(`Failed to delete staff: ${error.message}`);
-  revalidatePath('/[slug]/(owner)/settings', 'page');
+  if (deleted?.salon_id) {
+    await notifySalonMutation({
+      salonId: deleted.salon_id,
+      entity: 'staff',
+      action: 'deleted',
+      actor: 'owner',
+      staffId,
+    });
+  }
 }

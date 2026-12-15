@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -9,13 +9,27 @@ import {
   listAppointments,
   type AppointmentWithRelations,
 } from '@/app/actions/owner/appointments';
+import { listStaffAppointments } from '@/app/actions/staff/appointments';
 import type { StaffRow, ServiceRow, WorkingHours } from '@/lib/supabase/types';
 import { cn } from '@/lib/utils';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
-import { formatISTTime, formatISTDate, IST_OFFSET_MINUTES } from '@/lib/timezone';
+import {
+  IST_OFFSET_MINUTES,
+  addDaysToDateKey,
+  getISTDateKey,
+  getMondayDateKey,
+  istDateRange,
+  todayIST,
+} from '@/lib/timezone';
+import { SALON_REFRESH_EVENT } from '@/lib/realtime/salon-sync';
 
 const NewAppointmentModal = dynamic(
   () => import('@/components/owner/new-appointment-modal').then((m) => m.NewAppointmentModal),
+  { ssr: false }
+);
+
+const StaffAppointmentModal = dynamic(
+  () => import('@/components/staff/staff-appointment-modal').then((m) => m.StaffAppointmentModal),
   { ssr: false }
 );
 
@@ -33,6 +47,8 @@ interface WeekViewProps {
   workingDays: string[];
   initialWeekStart: string;
   timeFormat?: '12h' | '24h';
+  portal?: 'owner' | 'staff';
+  staffId?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -65,10 +81,6 @@ function getISTDate(dateStrOrObj: string | Date): Date {
   return new Date(d.getTime() + IST_OFFSET_MINUTES * 60 * 1000);
 }
 
-function getISTDay(dateStrOrObj: string | Date): number {
-  return getISTDate(dateStrOrObj).getUTCDay();
-}
-
 function getISTDateParts(dateStrOrObj: string | Date) {
   const ist = getISTDate(dateStrOrObj);
   return {
@@ -80,44 +92,11 @@ function getISTDateParts(dateStrOrObj: string | Date) {
   };
 }
 
-function isSameDay(a: Date, b: Date): boolean {
-  const aParts = getISTDateParts(a);
-  const bParts = getISTDateParts(b);
-  return (
-    aParts.year === bParts.year &&
-    aParts.month === bParts.month &&
-    aParts.date === bParts.date
-  );
-}
-
-function addDays(date: Date, days: number): Date {
-  const d = new Date(date);
-  d.setDate(d.getDate() + days);
-  return d;
-}
-
-function getMondayOfWeek(date: Date): Date {
-  const d = new Date(date);
-  const day = d.getDay(); // 0=Sun … 6=Sat
-  const diff = day === 0 ? -6 : 1 - day;
-  d.setDate(d.getDate() + diff);
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
-function formatDateLabel(d: Date): string {
-  const day = getISTDay(d);
-  const parts = getISTDateParts(d);
-  return `${DAY_LABELS[day === 0 ? 6 : day - 1]} ${parts.date}`;
-}
-
-function formatWeekRange(start: Date): string {
-  const end = addDays(start, 6);
-  const sParts = getISTDateParts(start);
-  const eParts = getISTDateParts(end);
-  const sMonth = MONTH_LABELS[sParts.month];
-  const eMonth = MONTH_LABELS[eParts.month];
-  return `${DAY_LABELS[0]} ${sParts.date} ${sMonth} – ${DAY_LABELS[6]} ${eParts.date} ${eMonth} ${eParts.year}`;
+function formatWeekRangeFromKeys(startKey: string): string {
+  const endKey = addDaysToDateKey(startKey, 6);
+  const [sYear, sMonth, sDay] = startKey.split('-').map(Number);
+  const [eYear, eMonth, eDay] = endKey.split('-').map(Number);
+  return `${DAY_LABELS[0]} ${sDay} ${MONTH_LABELS[sMonth - 1]} – ${DAY_LABELS[6]} ${eDay} ${MONTH_LABELS[eMonth - 1]} ${eYear || sYear}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -210,13 +189,13 @@ export function WeekView({
   workingDays,
   initialWeekStart,
   timeFormat = '12h',
+  portal = 'owner',
+  staffId,
 }: WeekViewProps) {
   const router = useRouter();
 
   // ---- state ---------------------------------------------------------------
-  const [weekStart, setWeekStart] = useState<Date>(
-    () => new Date(initialWeekStart + 'T00:00:00'),
-  );
+  const [weekStartKey, setWeekStartKey] = useState<string>(initialWeekStart);
   const [selectedStaffId, setSelectedStaffId] = useState<string>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [modalAppointment, setModalAppointment] =
@@ -230,10 +209,10 @@ export function WeekView({
     useState<AppointmentWithRelations | null>(null);
   const [now, setNow] = useState(() => new Date());
 
-  // Appointments state — initialised from server-rendered props, re-fetched on week nav
-  const [weekAppointments, setWeekAppointments] =
-    useState<AppointmentWithRelations[]>(appointments);
+  // Appointments for non-initial weeks; initial week uses live server props directly
+  const [pagedAppointments, setPagedAppointments] = useState<AppointmentWithRelations[]>([]);
   const [loadingWeek, setLoadingWeek] = useState(false);
+  const activeWeekKeyRef = useRef<string>(initialWeekStart);
 
   // ---- derived values ------------------------------------------------------
   const dayStartMin = parseHHMM(workingHours.start);
@@ -241,41 +220,77 @@ export function WeekView({
   const totalMinutes = dayEndMin - dayStartMin;
   const gridHeight = (totalMinutes / 60) * HOUR_HEIGHT;
 
-  // 7 days starting from weekStart (Mon)
-  const weekDays = useMemo(
-    () => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)),
-    [weekStart],
+  // 7 IST day keys starting from weekStartKey (Mon)
+  const weekDayKeys = useMemo(
+    () => Array.from({ length: 7 }, (_, i) => addDaysToDateKey(weekStartKey, i)),
+    [weekStartKey],
   );
 
-  // Re-fetch appointments when the viewed week changes
+  const displayedAppointments =
+    weekStartKey === initialWeekStart ? appointments : pagedAppointments;
+
+  const fetchWeekAppointments = useCallback(
+    async (targetKey: string, showLoader = false) => {
+      if (targetKey === initialWeekStart) return;
+      if (showLoader) setLoadingWeek(true);
+
+      const weekEndKey = addDaysToDateKey(targetKey, 6);
+      const { startOfDay } = istDateRange(targetKey);
+      const { endOfDay } = istDateRange(weekEndKey);
+
+      try {
+        const data =
+          portal === 'staff'
+            ? await listStaffAppointments(salonSlug, {
+                dateFrom: startOfDay,
+                dateTo: endOfDay,
+              })
+            : await listAppointments(salonId, {
+                dateFrom: startOfDay,
+                dateTo: endOfDay,
+              });
+        if (activeWeekKeyRef.current === targetKey) {
+          setPagedAppointments(data);
+        }
+      } catch {
+        if (activeWeekKeyRef.current === targetKey && showLoader) {
+          setPagedAppointments([]);
+        }
+      } finally {
+        if (activeWeekKeyRef.current === targetKey) {
+          setLoadingWeek(false);
+        }
+      }
+    },
+    [initialWeekStart, portal, salonId, salonSlug],
+  );
+
+  const navigateToWeek = useCallback(
+    (nextKey: string) => {
+      activeWeekKeyRef.current = nextKey;
+      setWeekStartKey(nextKey);
+      if (nextKey === initialWeekStart) {
+        setLoadingWeek(false);
+        return;
+      }
+      void fetchWeekAppointments(nextKey, true);
+    },
+    [initialWeekStart, fetchWeekAppointments],
+  );
+
+  // Re-fetch viewed non-initial week when a live Realtime or focus refresh fires
   useEffect(() => {
-    const weekStartStr = weekStart.toISOString().split('T')[0];
-    // Don't re-fetch for the initial server-rendered week
-    if (weekStartStr === initialWeekStart) {
-      setWeekAppointments(appointments);
-      return;
+    function handleSalonRefresh() {
+      if (activeWeekKeyRef.current !== initialWeekStart) {
+        void fetchWeekAppointments(activeWeekKeyRef.current, false);
+      }
     }
-    let cancelled = false;
-    setLoadingWeek(true);
-    const sunday = addDays(weekStart, 6);
-    const weekEndStr = sunday.toISOString().split('T')[0];
-    listAppointments(salonId, {
-      dateFrom: `${weekStartStr}T00:00:00`,
-      dateTo: `${weekEndStr}T23:59:59`,
-    })
-      .then((data) => {
-        if (!cancelled) setWeekAppointments(data);
-      })
-      .catch(() => {
-        if (!cancelled) setWeekAppointments([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingWeek(false);
-      });
+
+    window.addEventListener(SALON_REFRESH_EVENT, handleSalonRefresh);
     return () => {
-      cancelled = true;
+      window.removeEventListener(SALON_REFRESH_EVENT, handleSalonRefresh);
     };
-  }, [weekStart, salonId, initialWeekStart, appointments]);
+  }, [initialWeekStart, fetchWeekAppointments]);
 
   // "now" ticker — update every 60 s
   useEffect(() => {
@@ -285,27 +300,25 @@ export function WeekView({
 
   // ---- filtered appointments by staff -------------------------------------
   const filteredAppointments = useMemo(() => {
-    if (selectedStaffId === 'all') return weekAppointments;
-    return weekAppointments.filter((a) => a.staff_id === selectedStaffId);
-  }, [weekAppointments, selectedStaffId]);
+    if (selectedStaffId === 'all') return displayedAppointments;
+    return displayedAppointments.filter((a) => a.staff_id === selectedStaffId);
+  }, [displayedAppointments, selectedStaffId]);
 
-  // bucket appointments by day index (0-6, Mon-Sun)
+  // bucket appointments by day index (0-6, Mon-Sun) using IST date keys
   const appointmentsByDay = useMemo(() => {
     const buckets: AppointmentWithRelations[][] = Array.from(
       { length: 7 },
       () => [],
     );
     for (const appt of filteredAppointments) {
-      const start = new Date(appt.slot_start);
-      for (let i = 0; i < 7; i++) {
-        if (isSameDay(start, weekDays[i])) {
-          buckets[i].push(appt);
-          break;
-        }
+      const apptDayKey = getISTDateKey(appt.slot_start);
+      const dayIdx = weekDayKeys.indexOf(apptDayKey);
+      if (dayIdx !== -1) {
+        buckets[dayIdx].push(appt);
       }
     }
     return buckets;
-  }, [filteredAppointments, weekDays]);
+  }, [filteredAppointments, weekDayKeys]);
 
   // ---- positioning helpers --------------------------------------------------
   const getBlockPosition = useCallback(
@@ -351,26 +364,22 @@ export function WeekView({
     const parts = getISTDateParts(now);
     const nowMin = parts.hours * 60 + parts.minutes;
     if (nowMin < dayStartMin || nowMin > dayEndMin) return null;
-    // check if today is in this week
-    const dayIdx = weekDays.findIndex((d) => isSameDay(d, now));
+    const nowDayKey = getISTDateKey(now);
+    const dayIdx = weekDayKeys.indexOf(nowDayKey);
     if (dayIdx === -1) return null;
     const top = ((nowMin - dayStartMin) / 60) * HOUR_HEIGHT;
     return { top, dayIdx };
-  }, [now, dayStartMin, dayEndMin, weekDays]);
+  }, [now, dayStartMin, dayEndMin, weekDayKeys]);
 
   // ---- navigation -----------------------------------------------------------
-  const goToPrevWeek = () => setWeekStart((d) => addDays(d, -7));
-  const goToNextWeek = () => setWeekStart((d) => addDays(d, 7));
-  const goToToday = () => setWeekStart(getMondayOfWeek(new Date()));
+  const goToPrevWeek = () => navigateToWeek(addDaysToDateKey(weekStartKey, -7));
+  const goToNextWeek = () => navigateToWeek(addDaysToDateKey(weekStartKey, 7));
+  const goToToday = () => navigateToWeek(getMondayDateKey(todayIST()));
 
   // ---- day column click (empty slot) ----------------------------------------
   const handleDayClick = useCallback(
-    (dayDate: Date, e: React.MouseEvent<HTMLDivElement>) => {
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
-      const clickedDay = new Date(dayDate);
-      clickedDay.setHours(0, 0, 0, 0);
-      if (clickedDay < todayStart) {
+    (dayKey: string, e: React.MouseEvent<HTMLDivElement>) => {
+      if (dayKey < todayIST()) {
         return;
       }
 
@@ -378,19 +387,16 @@ export function WeekView({
       const y = e.clientY - rect.top;
       const minutesFromStart = (y / HOUR_HEIGHT) * 60;
       let clickedMin = dayStartMin + minutesFromStart;
-      
-      // Round to nearest SLOT_INTERVAL (e.g. 30 mins, but let's say 30 mins)
+
+      // Round to nearest SLOT_INTERVAL (30 mins)
       clickedMin = Math.floor(clickedMin / SLOT_INTERVAL) * SLOT_INTERVAL;
-      
+
       if (clickedMin < dayStartMin) clickedMin = dayStartMin;
       if (clickedMin > dayEndMin) clickedMin = dayEndMin;
 
       const hhmm = minutesToHHMM(clickedMin);
 
-      const istParts = getISTDateParts(dayDate);
-      const yyyyMmDd = `${istParts.year}-${String(istParts.month + 1).padStart(2, '0')}-${String(istParts.date).padStart(2, '0')}`;
-
-      setModalInitialDate(yyyyMmDd);
+      setModalInitialDate(dayKey);
       setModalInitialTime(hhmm);
       setModalAppointment(null);
       setModalOpen(true);
@@ -402,15 +408,27 @@ export function WeekView({
   const handleBlockClick = useCallback(
     (appt: AppointmentWithRelations, e: React.MouseEvent) => {
       e.stopPropagation(); // prevent day-column click
-      // Open details modal for all appointments (past = read-only, future = editable)
       setDetailsAppointment(appt);
       setDetailsOpen(true);
     },
     [],
   );
 
+  const handleMutationSuccess = useCallback(() => {
+    if (activeWeekKeyRef.current !== initialWeekStart) {
+      void fetchWeekAppointments(activeWeekKeyRef.current, false);
+    }
+    router.refresh();
+  }, [initialWeekStart, fetchWeekAppointments, router]);
+
+  // Keep open Details modal synced if live update refreshes the appointment
+  const liveDetailsAppointment = detailsAppointment
+    ? displayedAppointments.find((a) => a.id === detailsAppointment.id) ?? detailsAppointment
+    : null;
+
   // ---- render ---------------------------------------------------------------
-  const today = new Date();
+  const todayKey = getISTDateKey(now);
+  const resolvedStaffId = staffId ?? staff[0]?.id;
 
   return (
     <div className="flex flex-col gap-4 min-h-0">
@@ -431,7 +449,7 @@ export function WeekView({
 
         {/* Week range label */}
         <span className="text-sm font-semibold whitespace-nowrap">
-          {formatWeekRange(weekStart)}
+          {formatWeekRangeFromKeys(weekStartKey)}
         </span>
 
         {/* Staff filter pills */}
@@ -494,11 +512,12 @@ export function WeekView({
             {/* Gutter spacer */}
             <div className="w-14 shrink-0" />
 
-            {weekDays.map((day, idx) => {
-              const isToday = isSameDay(day, today);
+            {weekDayKeys.map((dayKey, idx) => {
+              const isToday = dayKey === todayKey;
+              const dayNumber = Number(dayKey.split('-')[2]);
               return (
                 <div
-                  key={idx}
+                  key={dayKey}
                   className="flex-1 border-l border-border px-1 py-2 text-center"
                 >
                   <span
@@ -519,7 +538,7 @@ export function WeekView({
                         : 'text-foreground',
                     )}
                   >
-                    {day.getDate()}
+                    {dayNumber}
                   </span>
                 </div>
               );
@@ -572,21 +591,21 @@ export function WeekView({
               )}
 
               {/* Day columns */}
-              {weekDays.map((day, dayIdx) => {
+              {weekDayKeys.map((dayKeyStr, dayIdx) => {
                 const dayKey = DAY_KEYS[dayIdx];
                 const isOpen = workingDays.includes(dayKey);
                 const positioned = groupOverlapping(appointmentsByDay[dayIdx]);
 
                 return (
                   <div
-                    key={dayIdx}
+                    key={dayKeyStr}
                     className={cn(
                       'relative flex-1 border-l border-border',
                       !isOpen && 'bg-muted/30',
                     )}
                     style={{ height: gridHeight }}
                     onClick={
-                      isOpen ? (e) => handleDayClick(day, e) : undefined
+                      isOpen ? (e) => handleDayClick(dayKeyStr, e) : undefined
                     }
                   >
                     {/* Closed overlay */}
@@ -615,7 +634,7 @@ export function WeekView({
                           let serviceName = 'Service';
                           if (appointment.appointment_services && appointment.appointment_services.length > 0) {
                             serviceName = appointment.appointment_services
-                              .map(as => as.services?.name)
+                              .map((as) => as.services?.name)
                               .filter(Boolean)
                               .join(' + ');
                           } else if (appointment.services) {
@@ -624,7 +643,7 @@ export function WeekView({
 
                           const customerName =
                             appointment.customers?.name ?? 'Customer';
-                          
+
                           const startParts = getISTDateParts(start);
                           const endParts = getISTDateParts(end);
                           const timeLabel = `${minutesToHHMM(
@@ -635,7 +654,7 @@ export function WeekView({
 
                           const isPast =
                             new Date(appointment.slot_start).getTime() <=
-                            Date.now();
+                            now.getTime();
 
                           return (
                             <div
@@ -682,39 +701,53 @@ export function WeekView({
       </div>
 
       {/* ===== New Appointment Modal (empty slot click) ===== */}
-      <NewAppointmentModal
-        open={modalOpen}
-        onOpenChange={(open) => {
-          setModalOpen(open);
-          if (!open) {
-            setModalAppointment(null);
-          }
-        }}
-        salonId={salonId}
-        salonSlug={salonSlug}
-        staff={staff}
-        services={services}
-        workingHours={workingHours as { start: string; end: string }}
-        timeFormat={timeFormat}
-        appointment={modalAppointment}
-        initialDate={modalInitialDate}
-        initialTime={modalInitialTime}
-        onSuccess={() => {
-          const weekStartStr = weekStart.toISOString().split('T')[0];
-          const sunday = addDays(weekStart, 6);
-          const weekEndStr = sunday.toISOString().split('T')[0];
-          listAppointments(salonId, {
-            dateFrom: `${weekStartStr}T00:00:00`,
-            dateTo: `${weekEndStr}T23:59:59`,
-          }).then(setWeekAppointments).catch(() => {});
-          router.refresh();
-        }}
-      />
+      {portal === 'staff' && resolvedStaffId ? (
+        <StaffAppointmentModal
+          open={modalOpen}
+          onOpenChange={(open) => {
+            setModalOpen(open);
+            if (!open) {
+              setModalAppointment(null);
+            }
+          }}
+          slug={salonSlug}
+          salonId={salonId}
+          staffId={resolvedStaffId}
+          staff={staff}
+          services={services}
+          workingHours={workingHours as { start: string; end: string }}
+          timeFormat={timeFormat}
+          appointment={modalAppointment}
+          initialDate={modalInitialDate}
+          initialTime={modalInitialTime}
+          onSuccess={handleMutationSuccess}
+        />
+      ) : (
+        <NewAppointmentModal
+          open={modalOpen}
+          onOpenChange={(open) => {
+            setModalOpen(open);
+            if (!open) {
+              setModalAppointment(null);
+            }
+          }}
+          salonId={salonId}
+          salonSlug={salonSlug}
+          staff={staff}
+          services={services}
+          workingHours={workingHours as { start: string; end: string }}
+          timeFormat={timeFormat}
+          appointment={modalAppointment}
+          initialDate={modalInitialDate}
+          initialTime={modalInitialTime}
+          onSuccess={handleMutationSuccess}
+        />
+      )}
 
       {/* ===== Details Modal (block click) ===== */}
-      {detailsAppointment && (
+      {liveDetailsAppointment && (
         <AppointmentDetailsModal
-          appointment={detailsAppointment}
+          appointment={liveDetailsAppointment}
           open={detailsOpen}
           onOpenChange={(open) => {
             setDetailsOpen(open);
@@ -726,16 +759,9 @@ export function WeekView({
           services={services}
           workingHours={workingHours as { start: string; end: string }}
           timeFormat={timeFormat}
-          onSuccess={() => {
-            const weekStartStr = weekStart.toISOString().split('T')[0];
-            const sunday = addDays(weekStart, 6);
-            const weekEndStr = sunday.toISOString().split('T')[0];
-            listAppointments(salonId, {
-              dateFrom: `${weekStartStr}T00:00:00`,
-              dateTo: `${weekEndStr}T23:59:59`,
-            }).then(setWeekAppointments).catch(() => {});
-            router.refresh();
-          }}
+          portal={portal}
+          staffId={resolvedStaffId}
+          onSuccess={handleMutationSuccess}
         />
       )}
     </div>

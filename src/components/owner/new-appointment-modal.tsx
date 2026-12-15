@@ -26,6 +26,8 @@ import {
   updateAppointmentDetails,
 } from '@/app/actions/owner/appointments';
 import { checkSlotAvailability } from '@/app/actions/customer/booking';
+import { markLocalMutation } from '@/lib/realtime/salon-sync';
+import { useToast } from '@/components/ui/toaster';
 import type { StaffRow, ServiceRow } from '@/lib/supabase/types';
 import type { AppointmentWithRelations } from '@/components/token-stub-card';
 import { CalendarDays, Clock, Plus, Pencil, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
@@ -69,9 +71,9 @@ export function NewAppointmentModal({
   timeFormat = '12h',
 }: NewAppointmentModalProps) {
   const router = useRouter();
+  const { toast } = useToast();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
 
   const isEdit = Boolean(appointment);
 
@@ -138,7 +140,6 @@ export function NewAppointmentModal({
         setNotes('');
       }
       setError(null);
-      setSuccess(false);
       setAvailability(null);
     }
   }, [open, appointment, workingHours.start, initialDate, initialTime]);
@@ -206,6 +207,7 @@ export function NewAppointmentModal({
       return;
     }
     setError(null);
+    markLocalMutation('appointment');
 
     startTransition(async () => {
       try {
@@ -223,12 +225,7 @@ export function NewAppointmentModal({
             notes: notes || undefined,
           });
 
-          setSuccess(true);
-          onSuccess?.();
-          router.refresh();
-          setTimeout(() => {
-            onOpenChange(false);
-          }, 1000);
+          toast.success('Appointment updated');
         } else {
           const customer = await upsertCustomer(salonId, {
             phone: clientPhone,
@@ -244,13 +241,12 @@ export function NewAppointmentModal({
             notes: notes || undefined,
           });
 
-          setSuccess(true);
-          onSuccess?.();
-          router.refresh();
-          setTimeout(() => {
-            onOpenChange(false);
-          }, 1200);
+          toast.success('Appointment created');
         }
+
+        onSuccess?.();
+        router.refresh();
+        onOpenChange(false);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Something went wrong.');
       }
@@ -278,14 +274,7 @@ export function NewAppointmentModal({
           </DialogTitle>
         </DialogHeader>
 
-        {success ? (
-          <div className="py-8 text-center">
-            <p className="text-sm font-medium text-emerald-600">
-              ✓ {isEdit ? 'Appointment updated successfully' : 'Appointment created successfully'}
-            </p>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             {/* Client details */}
             {isEdit && appointment?.customers ? (
               <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 flex flex-col gap-0.5">
@@ -450,7 +439,6 @@ export function NewAppointmentModal({
               </Button>
             </DialogFooter>
           </form>
-        )}
       </DialogContent>
     </Dialog>
   );

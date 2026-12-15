@@ -1,9 +1,9 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { revalidatePath } from 'next/cache';
 import { getCachedAuth } from '@/lib/supabase/cached';
 import { createClerkSupabaseClient } from '@/lib/supabase/server';
+import { notifySalonMutation } from '@/lib/realtime/notify';
 import type { CustomerRow } from '@/lib/supabase/types';
 
 /**
@@ -49,9 +49,7 @@ export async function upsertCustomer(
     .single();
 
   if (existing) {
-    // Customer already exists — keep their stored name, only update email if
-    // they don't have one yet and the owner provided one.
-    revalidatePath('/[slug]/(owner)/clients', 'page');
+    // Customer already exists — keep their stored name.
     return existing as CustomerRow;
   }
 
@@ -72,6 +70,12 @@ export async function upsertCustomer(
     throw new Error('Failed to create customer record');
   }
 
-  revalidatePath('/[slug]/(owner)/clients', 'page');
+  await notifySalonMutation({
+    salonId,
+    entity: 'customer',
+    action: 'created',
+    actor: 'owner',
+    clientId: inserted.id,
+  });
   return inserted;
 }

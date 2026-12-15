@@ -1,10 +1,11 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { after } from 'next/server';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { requireStaffSession } from '@/lib/staff-session';
 import { sendWhatsAppMessage } from '@/lib/whatsapp';
 import { findConflictingStaffIds } from '@/lib/availability';
+import { notifySalonMutation } from '@/lib/realtime/notify';
 import type { CustomerRow, ServiceRow, StaffRow } from '@/lib/supabase/types';
 import type { AppointmentRow } from '@/lib/supabase/types';
 
@@ -148,8 +149,15 @@ export async function createStaffAppointment(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   await (supabase as any).from('appointment_services').insert(appointmentServices);
 
-  revalidatePath('/[slug]/staff/appointments', 'page');
-  revalidatePath('/[slug]/staff/dashboard', 'page');
+  await notifySalonMutation({
+    salonId: session.salonId,
+    salonSlug: slug,
+    entity: 'appointment',
+    action: 'created',
+    actor: 'staff',
+    staffId: session.staffId,
+    clientId: input.customerId,
+  });
   return apptData as AppointmentRow;
 }
 
@@ -192,31 +200,40 @@ export async function updateStaffAppointmentStatus(
 
   if (error) throw new Error(`Failed to update appointment status: ${error.message}`);
 
-  // Send WhatsApp confirmation
+  // Send WhatsApp confirmation asynchronously after returning the action response
   if (status === 'confirmed') {
     const customer = existing.customers as CustomerRow | null;
     if (customer?.phone) {
-      await sendWhatsAppMessage(
-        customer.phone,
-        'appointment_confirmed',
-        'en',
-        [
-          customer.name || 'Client',
-          new Date(existing.slot_start).toLocaleString('en-IN', {
-            timeZone: 'Asia/Kolkata',
-            dateStyle: 'medium',
-            timeStyle: 'short',
-          }),
-        ],
-        existing.salon_id
-      ).catch((err) => {
-        console.error('[updateStaffAppointmentStatus] WhatsApp send failed:', err);
+      after(async () => {
+        await sendWhatsAppMessage(
+          customer.phone,
+          'appointment_confirmed',
+          'en',
+          [
+            customer.name || 'Client',
+            new Date(existing.slot_start).toLocaleString('en-IN', {
+              timeZone: 'Asia/Kolkata',
+              dateStyle: 'medium',
+              timeStyle: 'short',
+            }),
+          ],
+          existing.salon_id
+        ).catch((err) => {
+          console.error('[updateStaffAppointmentStatus] WhatsApp send failed:', err);
+        });
       });
     }
   }
 
-  revalidatePath('/[slug]/staff/appointments', 'page');
-  revalidatePath('/[slug]/staff/dashboard', 'page');
+  await notifySalonMutation({
+    salonId: session.salonId,
+    salonSlug: slug,
+    entity: 'appointment',
+    action: 'status_changed',
+    actor: 'staff',
+    staffId: session.staffId,
+    clientId: existing.customer_id,
+  });
 }
 
 // ─────────────────────────────────────────────
@@ -327,8 +344,15 @@ export async function updateStaffAppointmentDetails(
     throw new Error('Failed to fetch updated appointment.');
   }
 
-  revalidatePath('/[slug]/staff/appointments', 'page');
-  revalidatePath('/[slug]/staff/dashboard', 'page');
+  await notifySalonMutation({
+    salonId: session.salonId,
+    salonSlug: slug,
+    entity: 'appointment',
+    action: 'updated',
+    actor: 'staff',
+    staffId: session.staffId,
+    clientId: (updatedData as AppointmentRow).customer_id,
+  });
   return updatedData as StaffAppointmentWithRelations;
 }
 

@@ -5,6 +5,7 @@ import { StaffSidebarNav, StaffMobileNav } from '@/components/staff/staff-nav';
 import { StaffLogoutButton } from '@/components/staff/staff-logout-button';
 import { Scissors } from 'lucide-react';
 import { ModeToggle } from '@/components/ui/theme-toggle';
+import { SalonRealtimeListener } from '@/components/realtime/salon-realtime-listener';
 import type { SalonRow } from '@/lib/supabase/types';
 
 /**
@@ -102,6 +103,11 @@ export default async function StaffLayout({
 
       {/* ── Main content ─────────────────────────────────── */}
       <main className="flex-1 overflow-auto pt-14 pb-16 md:pt-0 md:pb-0">
+        <SalonRealtimeListener
+          salonId={session.salonId}
+          portal="staff"
+          staffId={session.staffId}
+        />
         {children}
       </main>
     </div>

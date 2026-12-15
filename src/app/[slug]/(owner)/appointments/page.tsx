@@ -7,7 +7,6 @@ import { listStaff } from '@/app/actions/owner/staff';
 import { listServices } from '@/app/actions/owner/services';
 import type { AppointmentStatus } from '@/lib/supabase/types';
 import { AppointmentCardWithDetails } from '@/components/owner/appointment-card-with-details';
-import { AppointmentStatusActions } from '@/components/owner/appointment-status-actions';
 import { FilterBar } from '@/components/owner/filter-bar';
 import { NewAppointmentTrigger } from '../dashboard/NewAppointmentTrigger';
 import { Suspense } from 'react';
@@ -106,19 +105,7 @@ export default async function AppointmentsPage({
                 services={services}
                 workingHours={salon.working_hours as { start: string; end: string } | undefined}
                 timeFormat={salon.time_format || '12h'}
-                actions={
-                  a.status !== 'cancelled' ? (
-                    <AppointmentStatusActions
-                      appointment={a}
-                      slug={slug}
-                      salonId={salon.id}
-                      staff={staff}
-                      services={services}
-                      workingHours={salon.working_hours as { start: string; end: string }}
-                      timeFormat={salon.time_format || '12h'}
-                    />
-                  ) : undefined
-                }
+                showStatusActions
               />
             ))}
           </div>

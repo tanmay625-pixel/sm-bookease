@@ -1,10 +1,13 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { updateStaffProfile, changeStaffPassword } from '@/app/actions/staff/profile';
+import { markLocalMutation } from '@/lib/realtime/salon-sync';
+import { useToast } from '@/components/ui/toaster';
 import { Eye, EyeOff, CheckCircle2, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -43,6 +46,8 @@ const DAY_LABELS: Record<string, string> = {
 };
 
 export function StaffSettingsForm({ slug, profile }: StaffSettingsFormProps) {
+  const router = useRouter();
+  const { toast } = useToast();
   const [isPending, startTransition] = useTransition();
 
   // Profile state
@@ -63,12 +68,17 @@ export function StaffSettingsForm({ slug, profile }: StaffSettingsFormProps) {
   function handleProfileSave(e: React.FormEvent) {
     e.preventDefault();
     setProfileMsg(null);
+    markLocalMutation('staff');
     startTransition(async () => {
       const result = await updateStaffProfile(slug, { name, email: email || null });
       setProfileMsg(result.ok
         ? { type: 'ok', text: 'Profile updated successfully.' }
         : { type: 'error', text: result.error ?? 'Failed to update profile.' }
       );
+      if (result.ok) {
+        toast.success('Profile updated');
+        router.refresh();
+      }
     });
   }
 

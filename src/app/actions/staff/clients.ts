@@ -2,6 +2,7 @@
 
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { requireStaffSession } from '@/lib/staff-session';
+import { notifySalonMutation } from '@/lib/realtime/notify';
 import type { CustomerRow } from '@/lib/supabase/types';
 import type { StaffAppointmentWithRelations } from './appointments';
 
@@ -109,6 +110,17 @@ export async function upsertSalonCustomerAsStaff(
     throw new Error(`Failed to create customer: ${error?.message ?? 'unknown'}`);
   }
 
-  return inserted as CustomerRow;
+  const created = inserted as CustomerRow;
+  await notifySalonMutation({
+    salonId: session.salonId,
+    salonSlug: slug,
+    entity: 'customer',
+    action: 'created',
+    actor: 'staff',
+    staffId: session.staffId,
+    clientId: created.id,
+  });
+
+  return created;
 }
 

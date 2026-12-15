@@ -1,11 +1,14 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { SmartTimeInput } from '@/components/smart-time-input';
 import { updateSalonSettings } from '@/app/actions/owner/salon';
+import { markLocalMutation } from '@/lib/realtime/salon-sync';
+import { useToast } from '@/components/ui/toaster';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Check, Clock, CalendarDays, Building2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -35,25 +38,39 @@ export function BusinessProfileForm({
   defaultWorkingDays,
   defaultTimeFormat,
 }: BusinessProfileFormProps) {
+  const router = useRouter();
+  const { toast } = useToast();
+  const [name, setName] = useState(defaultName);
   const [start, setStart] = useState(defaultWorkingHours.start || '09:00');
   const [end, setEnd] = useState(defaultWorkingHours.end || '17:00');
   const [timeFormat, setTimeFormat] = useState<'12h' | '24h'>(defaultTimeFormat);
   const [activeDays, setActiveDays] = useState<string[]>(defaultWorkingDays);
   const [isPending, startTransition] = useTransition();
 
-  async function handleSubmit(formData: FormData) {
-    const name = formData.get('name') as string;
-    const selectedDays = DAYS
-      .filter((d) => formData.get(`day_${d.key}`) === 'on')
-      .map((d) => d.key);
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) {
+      toast.error('Studio name is required');
+      return;
+    }
 
+    markLocalMutation('settings');
     startTransition(async () => {
-      await updateSalonSettings(salonId, {
-        name,
-        workingHours: { start, end },
-        workingDays: selectedDays,
-        timeFormat,
-      });
+      try {
+        await updateSalonSettings(salonId, {
+          name: name.trim(),
+          workingHours: { start, end },
+          workingDays: activeDays,
+          timeFormat,
+        });
+        toast.success('Salon profile saved');
+        router.refresh();
+      } catch (err) {
+        toast.error(
+          'Failed to save settings',
+          err instanceof Error ? err.message : 'Please try again.'
+        );
+      }
     });
   }
 
@@ -77,19 +94,15 @@ export function BusinessProfileForm({
         </div>
       </div>
 
-      <form className="flex flex-col gap-5" action={handleSubmit}>
-        {/* Hidden inputs to preserve exact FormData bindings */}
-        {activeDays.map((k) => (
-          <input key={k} type="hidden" name={`day_${k}`} value="on" />
-        ))}
-
+      <form className="flex flex-col gap-5" onSubmit={handleSubmit}>
         {/* Studio Name */}
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="salon-name" className="text-xs font-medium">Studio Name *</Label>
           <Input
             id="salon-name"
             name="name"
-            defaultValue={defaultName}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
             required
             placeholder="Studio / Salon Name"
           />

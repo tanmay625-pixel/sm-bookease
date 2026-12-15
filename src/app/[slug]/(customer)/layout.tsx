@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { verifySessionCookie } from '@/lib/otp';
 import { CustomerHeader } from '@/components/customer/customer-header';
 import { CustomerBottomNav } from '@/components/customer/customer-bottom-nav';
+import { VisibilityRefresh } from '@/components/realtime/visibility-refresh';
 
 /**
  * Customer route group layout.
@@ -29,6 +30,7 @@ export default async function CustomerLayout({
 
       {/* Page content */}
       <main className="flex-1 overflow-auto pb-20">
+        <VisibilityRefresh />
         {children}
       </main>
 

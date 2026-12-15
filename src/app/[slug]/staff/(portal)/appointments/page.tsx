@@ -1,15 +1,11 @@
-import { requireStaffSession } from '@/lib/staff-session';
 import { listStaffAppointments } from '@/app/actions/staff/appointments';
-import { listServices } from '@/app/actions/owner/services';
-import { listStaff } from '@/app/actions/owner/staff';
-import { createServiceSupabaseClient } from '@/lib/supabase/service';
-import { TokenStubCard } from '@/components/token-stub-card';
-import { StaffAppointmentStatusActions } from '@/components/staff/staff-appointment-status-actions';
+import { getStaffSalonMeta } from '@/app/actions/staff/salon';
+import { StaffAppointmentCard } from '@/components/staff/staff-appointment-card';
 import { StaffNewAppointmentTrigger } from '@/components/staff/staff-new-appointment-trigger';
 import { FilterBar } from '@/components/owner/filter-bar';
 import { Suspense } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
-import type { SalonRow, AppointmentStatus } from '@/lib/supabase/types';
+import type { AppointmentStatus } from '@/lib/supabase/types';
 
 function AppointmentsSkeleton() {
   return (
@@ -30,11 +26,7 @@ export default async function StaffAppointmentsPage({
 }) {
   const { slug } = await params;
   const sp = await searchParams;
-  const session = await requireStaffSession(slug);
-
-  const supabase = createServiceSupabaseClient();
-  const { data: salonData } = await supabase.from('salons').select('*').eq('id', session.salonId).single();
-  const salon = salonData as SalonRow | null;
+  const { session, salon, services, staff: allStaff } = await getStaffSalonMeta(slug);
 
   const validStatuses: AppointmentStatus[] = ['pending', 'confirmed', 'cancelled'];
   const statusFilter =
@@ -42,16 +34,12 @@ export default async function StaffAppointmentsPage({
       ? (sp.status as AppointmentStatus)
       : undefined;
 
-  const [appointments, services, allStaff] = await Promise.all([
-    listStaffAppointments(slug, {
-      dateFrom: sp.dateFrom ? `${sp.dateFrom}T00:00:00Z` : undefined,
-      dateTo:   sp.dateTo   ? `${sp.dateTo}T23:59:59Z`   : undefined,
-      status:   statusFilter,
-      search:   sp.search,
-    }),
-    listServices(session.salonId),
-    listStaff(session.salonId),
-  ]);
+  const appointments = await listStaffAppointments(slug, {
+    dateFrom: sp.dateFrom ? `${sp.dateFrom}T00:00:00Z` : undefined,
+    dateTo:   sp.dateTo   ? `${sp.dateTo}T23:59:59Z`   : undefined,
+    status:   statusFilter,
+    search:   sp.search,
+  });
 
   const wh = (salon?.working_hours ?? { start: '09:00', end: '19:00' }) as { start: string; end: string };
   const myStaffRow = allStaff.find((s) => s.id === session.staffId);
@@ -93,22 +81,16 @@ export default async function StaffAppointmentsPage({
         ) : (
           <div className="flex flex-col gap-3">
             {appointments.map((appt) => (
-              <TokenStubCard
+              <StaffAppointmentCard
                 key={appt.id}
                 appointment={appt}
-                compact
-                actions={
-                  <StaffAppointmentStatusActions
-                    appointment={appt}
-                    slug={slug}
-                    salonId={session.salonId}
-                    staffId={session.staffId}
-                    staff={staffForModal}
-                    services={services}
-                    workingHours={wh}
-                    timeFormat={(salon?.time_format ?? '12h') as '12h' | '24h'}
-                  />
-                }
+                slug={slug}
+                salonId={session.salonId}
+                staffId={session.staffId}
+                staff={staffForModal}
+                services={services}
+                workingHours={wh}
+                timeFormat={(salon?.time_format ?? '12h') as '12h' | '24h'}
               />
             ))}
           </div>

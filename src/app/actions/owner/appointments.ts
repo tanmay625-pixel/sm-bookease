@@ -2,9 +2,10 @@
 
 import { auth } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
-import { revalidatePath } from 'next/cache';
+import { after } from 'next/server';
 import { createClerkSupabaseClient } from '@/lib/supabase/server';
 import { sendWhatsAppMessage } from '@/lib/whatsapp';
+import { notifySalonMutation } from '@/lib/realtime/notify';
 import type { Database, CustomerRow, ServiceRow, StaffRow } from '@/lib/supabase/types';
 import { findConflictingStaffIds } from '@/lib/availability';
 
@@ -187,8 +188,14 @@ export async function createAppointmentAsOwner(
     console.error('Failed to insert appointment_services:', junctionError);
   }
 
-  revalidatePath('/[slug]/(owner)/appointments', 'page');
-  revalidatePath('/[slug]/(owner)/dashboard', 'page');
+  await notifySalonMutation({
+    salonId: input.salonId,
+    entity: 'appointment',
+    action: 'created',
+    actor: 'owner',
+    staffId: assignedStaffId,
+    clientId: input.customerId,
+  });
   return data;
 }
 
@@ -328,8 +335,14 @@ export async function updateAppointmentDetails(
     throw new Error(`Failed to fetch updated appointment: ${updatedFetchErr?.message}`);
   }
 
-  revalidatePath('/[slug]/(owner)/appointments', 'page');
-  revalidatePath('/[slug]/(owner)/dashboard', 'page');
+  await notifySalonMutation({
+    salonId: existing.salon_id,
+    entity: 'appointment',
+    action: 'updated',
+    actor: 'owner',
+    staffId: (updatedData as unknown as AppointmentRow).staff_id,
+    clientId: (updatedData as unknown as AppointmentRow).customer_id,
+  });
   return updatedData as unknown as AppointmentWithRelations;
 }
 
@@ -365,33 +378,41 @@ export async function updateAppointmentStatus(
 
   if (error) throw new Error(`Failed to update appointment status: ${error.message}`);
 
-  // Send WhatsApp confirmation when status transitions to 'confirmed'
+  // Send WhatsApp confirmation asynchronously after returning the action response
   if (status === 'confirmed') {
     const customer = existing.customers as CustomerRow | null;
     if (customer?.phone) {
-      // TODO: confirm exact template name once approved by Meta
-      await sendWhatsAppMessage(
-        customer.phone,
-        'appointment_confirmed',  // TODO: confirm exact template name once approved
-        'en',
-        [
-          customer.name || 'Client',
-          new Date(existing.slot_start).toLocaleString('en-IN', {
-            timeZone: 'Asia/Kolkata',
-            dateStyle: 'medium',
-            timeStyle: 'short',
-          }),
-        ],
-        existing.salon_id
-      ).catch((err) => {
-        // Non-fatal — log but don't fail the status update
-        console.error('[updateAppointmentStatus] WhatsApp send failed:', err);
+      after(async () => {
+        // TODO: confirm exact template name once approved by Meta
+        await sendWhatsAppMessage(
+          customer.phone,
+          'appointment_confirmed',  // TODO: confirm exact template name once approved
+          'en',
+          [
+            customer.name || 'Client',
+            new Date(existing.slot_start).toLocaleString('en-IN', {
+              timeZone: 'Asia/Kolkata',
+              dateStyle: 'medium',
+              timeStyle: 'short',
+            }),
+          ],
+          existing.salon_id
+        ).catch((err) => {
+          // Non-fatal — log but don't fail the status update
+          console.error('[updateAppointmentStatus] WhatsApp send failed:', err);
+        });
       });
     }
   }
 
-  revalidatePath('/[slug]/(owner)/appointments', 'page');
-  revalidatePath('/[slug]/(owner)/dashboard', 'page');
+  await notifySalonMutation({
+    salonId: existing.salon_id,
+    entity: 'appointment',
+    action: 'status_changed',
+    actor: 'owner',
+    staffId: existing.staff_id,
+    clientId: existing.customer_id,
+  });
 }
 
 // ─────────────────────────────────────────────

@@ -21,6 +21,11 @@ const NewAppointmentModal = dynamic(
   { ssr: false }
 );
 
+const StaffAppointmentModal = dynamic(
+  () => import('@/components/staff/staff-appointment-modal').then((m) => m.StaffAppointmentModal),
+  { ssr: false }
+);
+
 interface AppointmentDetailsModalProps {
   appointment: AppointmentWithRelations;
   open: boolean;
@@ -33,6 +38,8 @@ interface AppointmentDetailsModalProps {
   workingHours?: { start: string; end: string };
   onSuccess?: () => void;
   timeFormat?: '12h' | '24h';
+  portal?: 'owner' | 'staff';
+  staffId?: string;
 }
 
 const STATUS_STYLES: Record<string, { label: string; dot: string; badge: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
@@ -52,6 +59,8 @@ export function AppointmentDetailsModal({
   workingHours,
   onSuccess,
   timeFormat = '12h',
+  portal = 'owner',
+  staffId,
 }: AppointmentDetailsModalProps) {
   const [editOpen, setEditOpen] = useState(false);
 
@@ -189,21 +198,40 @@ export function AppointmentDetailsModal({
 
       {/* Edit modal — only when edit is available */}
       {canEdit && salonId && salonSlug && staff && services && workingHours && (
-        <NewAppointmentModal
-          open={editOpen}
-          onOpenChange={setEditOpen}
-          salonId={salonId}
-          salonSlug={salonSlug}
-          staff={staff}
-          services={services}
-          workingHours={workingHours}
-          appointment={appointment}
-          onSuccess={() => {
-            onSuccess?.();
-            onOpenChange(false);
-          }}
-          timeFormat={timeFormat}
-        />
+        portal === 'staff' && staffId ? (
+          <StaffAppointmentModal
+            open={editOpen}
+            onOpenChange={setEditOpen}
+            slug={salonSlug}
+            salonId={salonId}
+            staffId={staffId}
+            staff={staff}
+            services={services}
+            workingHours={workingHours}
+            appointment={appointment}
+            onSuccess={() => {
+              onSuccess?.();
+              onOpenChange(false);
+            }}
+            timeFormat={timeFormat}
+          />
+        ) : (
+          <NewAppointmentModal
+            open={editOpen}
+            onOpenChange={setEditOpen}
+            salonId={salonId}
+            salonSlug={salonSlug}
+            staff={staff}
+            services={services}
+            workingHours={workingHours}
+            appointment={appointment}
+            onSuccess={() => {
+              onSuccess?.();
+              onOpenChange(false);
+            }}
+            timeFormat={timeFormat}
+          />
+        )
       )}
     </>
   );

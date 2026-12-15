@@ -1,9 +1,9 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { revalidatePath } from 'next/cache';
 import { getCachedAuth } from '@/lib/supabase/cached';
 import { createClerkSupabaseClient } from '@/lib/supabase/server';
+import { notifySalonMutation } from '@/lib/realtime/notify';
 import type { Database } from '@/lib/supabase/types';
 
 type ServiceRow = Database['public']['Tables']['services']['Row'];
@@ -48,7 +48,12 @@ export async function createService(
     throw new Error(`Failed to create service: ${error?.message ?? 'unknown'}`);
   }
 
-  revalidatePath('/[slug]/(owner)/settings', 'page');
+  await notifySalonMutation({
+    salonId,
+    entity: 'service',
+    action: 'created',
+    actor: 'owner',
+  });
   return created;
 }
 
@@ -60,13 +65,22 @@ export async function updateService(
   const supabase = createClerkSupabaseClient();
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { error } = await (supabase as any)
+  const { data: updated, error } = await (supabase as any)
     .from('services')
     .update(data)
-    .eq('id', serviceId);
+    .eq('id', serviceId)
+    .select('salon_id')
+    .maybeSingle() as { data: { salon_id: string } | null; error: { message: string } | null };
 
   if (error) throw new Error(`Failed to update service: ${error.message}`);
-  revalidatePath('/[slug]/(owner)/settings', 'page');
+  if (updated?.salon_id) {
+    await notifySalonMutation({
+      salonId: updated.salon_id,
+      entity: 'service',
+      action: 'updated',
+      actor: 'owner',
+    });
+  }
 }
 
 export async function deleteService(serviceId: string): Promise<void> {
@@ -74,11 +88,20 @@ export async function deleteService(serviceId: string): Promise<void> {
   const supabase = createClerkSupabaseClient();
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { error } = await (supabase as any)
+  const { data: deleted, error } = await (supabase as any)
     .from('services')
     .delete()
-    .eq('id', serviceId);
+    .eq('id', serviceId)
+    .select('salon_id')
+    .maybeSingle() as { data: { salon_id: string } | null; error: { message: string } | null };
 
   if (error) throw new Error(`Failed to delete service: ${error.message}`);
-  revalidatePath('/[slug]/(owner)/settings', 'page');
+  if (deleted?.salon_id) {
+    await notifySalonMutation({
+      salonId: deleted.salon_id,
+      entity: 'service',
+      action: 'deleted',
+      actor: 'owner',
+    });
+  }
 }

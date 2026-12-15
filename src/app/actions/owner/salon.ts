@@ -1,10 +1,10 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getCachedAuth, getCachedOwnerSalon } from '@/lib/supabase/cached';
 import { createClerkSupabaseClient } from '@/lib/supabase/server';
 import { generateSlug } from '@/lib/slug';
+import { notifySalonMutation } from '@/lib/realtime/notify';
 import type { SalonRow } from '@/lib/supabase/types';
 
 // ─────────────────────────────────────────────
@@ -62,16 +62,24 @@ export async function updateSalonSettings(
 
   // RLS ensures only the owner of this salon can update it
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { error } = await (supabase as any)
+  const { data: updatedSalon, error } = await (supabase as any)
     .from('salons')
     .update(update)
-    .eq('id', salonId);
+    .eq('id', salonId)
+    .select('slug')
+    .maybeSingle() as { data: { slug: string } | null; error: { message: string } | null };
 
   if (error) {
     throw new Error(`Failed to update salon settings: ${error.message}`);
   }
 
-  revalidatePath('/[slug]/(owner)/settings', 'page');
+  await notifySalonMutation({
+    salonId,
+    salonSlug: updatedSalon?.slug,
+    entity: 'settings',
+    action: 'updated',
+    actor: 'owner',
+  });
 }
 
 // ─────────────────────────────────────────────

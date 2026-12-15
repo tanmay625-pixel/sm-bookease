@@ -1,6 +1,6 @@
 import { defaultCache } from '@serwist/next/worker';
 import type { PrecacheEntry, SerwistGlobalConfig } from 'serwist';
-import { NetworkFirst, Serwist } from 'serwist';
+import { NetworkFirst, NetworkOnly, Serwist } from 'serwist';
 
 // Extend ServiceWorkerGlobalScope with Serwist's injected manifest
 declare global {
@@ -17,15 +17,30 @@ const serwist = new Serwist({
   clientsClaim: true,
   navigationPreload: true,
   runtimeCaching: [
-    // Network-first for navigation requests (HTML pages) — always go to server
+    // Never cache Server Actions, RSC payloads, router prefetches, or Clerk auth requests
+    {
+      matcher: ({ request, url }) =>
+        request.method !== 'GET' ||
+        request.headers.get('RSC') === '1' ||
+        request.headers.get('Next-Router-Prefetch') === '1' ||
+        request.headers.has('Next-Action') ||
+        url.pathname.startsWith('/__clerk'),
+      handler: new NetworkOnly(),
+    },
+    // Never intercept Supabase REST / Realtime calls
+    {
+      matcher: ({ url }) => url.hostname.endsWith('.supabase.co'),
+      handler: new NetworkOnly(),
+    },
+    // Network-first for navigation requests (HTML pages) — always go to server first
     {
       matcher: ({ request }) => request.mode === 'navigate',
       handler: new NetworkFirst({
         cacheName: 'pages-cache',
-        networkTimeoutSeconds: 5,
+        networkTimeoutSeconds: 3,
       }),
     },
-    // Network-first for API and server action routes (fresh data matters)
+    // Network-first for API routes (fresh data matters)
     {
       matcher: /^\/api\//,
       handler: new NetworkFirst({
@@ -33,7 +48,7 @@ const serwist = new Serwist({
         networkTimeoutSeconds: 10,
       }),
     },
-    // Cache-first for everything else via defaultCache (static assets, fonts, etc.)
+    // Cache-first / SWR for static assets via defaultCache
     ...defaultCache,
   ],
 });

@@ -1,6 +1,7 @@
 'use client';
 
 import { useTransition, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { createAppointmentAsCustomer } from '@/app/actions/customer/booking';
 import Link from 'next/link';
 import { formatISTTime } from '@/lib/timezone';
@@ -20,6 +21,7 @@ export default function BookSlots({
   slots: Slot[];
   isSignedIn: boolean;
 }) {
+  const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [bookedSlot, setBookedSlot] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +74,7 @@ export default function BookSlots({
                       slotStart: slot.slotStart,
                     });
                     setBookedSlot(slot.slotStart);
+                    router.refresh();
                   } catch (err) {
                     setError(
                       err instanceof Error

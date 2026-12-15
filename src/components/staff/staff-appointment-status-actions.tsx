@@ -12,7 +12,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { updateStaffAppointmentStatus } from '@/app/actions/staff/appointments';
-import type { StaffRow, ServiceRow } from '@/lib/supabase/types';
+import { markLocalMutation } from '@/lib/realtime/salon-sync';
+import { useToast } from '@/components/ui/toaster';
+import type { AppointmentStatus, StaffRow, ServiceRow } from '@/lib/supabase/types';
 import type { AppointmentWithRelations } from '@/components/token-stub-card';
 import { CheckCircle, XCircle, Pencil } from 'lucide-react';
 
@@ -30,6 +32,7 @@ interface StaffAppointmentStatusActionsProps {
   services: ServiceRow[];
   workingHours: { start: string; end: string };
   timeFormat?: '12h' | '24h';
+  onOptimisticStatusChange?: (nextStatus: AppointmentStatus) => void;
 }
 
 export function StaffAppointmentStatusActions({
@@ -41,25 +44,46 @@ export function StaffAppointmentStatusActions({
   services,
   workingHours,
   timeFormat = '12h',
+  onOptimisticStatusChange,
 }: StaffAppointmentStatusActionsProps) {
+  const { toast } = useToast();
   const [isPending, startTransition] = useTransition();
   const [editOpen, setEditOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [isPast] = useState(() => new Date(appointment.slot_start).getTime() <= Date.now());
 
   if (appointment.status === 'cancelled') return null;
 
-  const [isPast] = useState(() => new Date(appointment.slot_start).getTime() <= Date.now());
-
   function handleConfirm() {
+    markLocalMutation('appointment');
     startTransition(async () => {
-      await updateStaffAppointmentStatus(slug, appointment.id, 'confirmed');
+      onOptimisticStatusChange?.('confirmed');
+      try {
+        await updateStaffAppointmentStatus(slug, appointment.id, 'confirmed');
+        toast.success('Appointment confirmed');
+      } catch (err) {
+        toast.error(
+          'Failed to confirm appointment',
+          err instanceof Error ? err.message : 'Please try again.'
+        );
+      }
     });
   }
 
   function handleCancel() {
+    markLocalMutation('appointment');
+    setCancelOpen(false);
     startTransition(async () => {
-      await updateStaffAppointmentStatus(slug, appointment.id, 'cancelled');
-      setCancelOpen(false);
+      onOptimisticStatusChange?.('cancelled');
+      try {
+        await updateStaffAppointmentStatus(slug, appointment.id, 'cancelled');
+        toast.success('Appointment cancelled');
+      } catch (err) {
+        toast.error(
+          'Failed to cancel appointment',
+          err instanceof Error ? err.message : 'Please try again.'
+        );
+      }
     });
   }
 

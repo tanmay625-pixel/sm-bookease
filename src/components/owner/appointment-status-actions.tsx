@@ -4,7 +4,9 @@ import { useState, useTransition } from 'react';
 import dynamic from 'next/dynamic';
 import { Button } from '@/components/ui/button';
 import { updateAppointmentStatus } from '@/app/actions/owner/appointments';
-import type { StaffRow, ServiceRow } from '@/lib/supabase/types';
+import { markLocalMutation } from '@/lib/realtime/salon-sync';
+import { useToast } from '@/components/ui/toaster';
+import type { AppointmentStatus, StaffRow, ServiceRow } from '@/lib/supabase/types';
 import type { AppointmentWithRelations } from '@/components/token-stub-card';
 import { CheckCircle, XCircle, Pencil } from 'lucide-react';
 
@@ -21,6 +23,7 @@ interface AppointmentStatusActionsProps {
   services: ServiceRow[];
   workingHours: { start: string; end: string };
   timeFormat?: '12h' | '24h';
+  onOptimisticStatusChange?: (nextStatus: AppointmentStatus) => void;
 }
 
 export function AppointmentStatusActions({
@@ -31,7 +34,9 @@ export function AppointmentStatusActions({
   services,
   workingHours,
   timeFormat = '12h',
+  onOptimisticStatusChange,
 }: AppointmentStatusActionsProps) {
+  const { toast } = useToast();
   const [isPending, startTransition] = useTransition();
   const [editOpen, setEditOpen] = useState(false);
 
@@ -39,15 +44,21 @@ export function AppointmentStatusActions({
 
   const isPast = new Date(appointment.slot_start).getTime() <= Date.now();
 
-  function handleConfirm() {
+  function handleStatusUpdate(nextStatus: 'confirmed' | 'cancelled') {
+    markLocalMutation('appointment');
     startTransition(async () => {
-      await updateAppointmentStatus(appointment.id, 'confirmed');
-    });
-  }
-
-  function handleCancel() {
-    startTransition(async () => {
-      await updateAppointmentStatus(appointment.id, 'cancelled');
+      onOptimisticStatusChange?.(nextStatus);
+      try {
+        await updateAppointmentStatus(appointment.id, nextStatus);
+        toast.success(
+          nextStatus === 'confirmed' ? 'Appointment confirmed' : 'Appointment cancelled'
+        );
+      } catch (err) {
+        toast.error(
+          'Failed to update status',
+          err instanceof Error ? err.message : 'Please try again.'
+        );
+      }
     });
   }
 
@@ -61,7 +72,7 @@ export function AppointmentStatusActions({
           <Button
             size="sm"
             variant="default"
-            onClick={(e) => { e.stopPropagation(); handleConfirm(); }}
+            onClick={(e) => { e.stopPropagation(); handleStatusUpdate('confirmed'); }}
             disabled={isPending}
             className="h-7 gap-1 text-xs"
           >
@@ -87,7 +98,7 @@ export function AppointmentStatusActions({
           <Button
             size="sm"
             variant="ghost"
-            onClick={(e) => { e.stopPropagation(); handleCancel(); }}
+            onClick={(e) => { e.stopPropagation(); handleStatusUpdate('cancelled'); }}
             disabled={isPending}
             className="h-7 gap-1 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
           >
