@@ -3,6 +3,19 @@ import { verifySessionCookie } from '@/lib/otp';
 import { CustomerHeader } from '@/components/customer/customer-header';
 import { CustomerBottomNav } from '@/components/customer/customer-bottom-nav';
 import { VisibilityRefresh } from '@/components/realtime/visibility-refresh';
+import type { Metadata } from 'next';
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+
+  return {
+    manifest: `/${slug}/manifest.webmanifest`,
+  };
+}
 
 /**
  * Customer route group layout.

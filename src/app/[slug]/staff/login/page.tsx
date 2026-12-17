@@ -2,10 +2,19 @@ import type { Metadata } from 'next';
 import { StaffLoginForm } from './StaffLoginForm';
 import { Scissors } from 'lucide-react';
 
-export const metadata: Metadata = {
-  title: 'Staff Login — BookMi',
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+
+  return {
+    title: 'Staff Login — BookMi',
+    robots: { index: false, follow: false },
+    manifest: `/${slug}/staff/manifest.webmanifest`,
+  };
+}
 
 export default async function StaffLoginPage({
   params,

@@ -18,6 +18,19 @@ export const metadata: Metadata = {
   metadataBase: new URL('https://bookmi.sablemesa.in'),
   title: "BookMi — Salon Booking",
   description: "Multi-tenant salon appointment booking. Scan, book, done.",
+  icons: {
+    apple: [
+      {
+        url: "/mobile-icon.png",
+        sizes: "1080x1080",
+        type: "image/png",
+      },
+    ],
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+  },
   verification: {
     google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION || undefined,
   },
