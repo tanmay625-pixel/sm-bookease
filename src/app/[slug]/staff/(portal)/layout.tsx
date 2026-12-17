@@ -7,6 +7,19 @@ import { Scissors } from 'lucide-react';
 import { ModeToggle } from '@/components/ui/theme-toggle';
 import { SalonRealtimeListener } from '@/components/realtime/salon-realtime-listener';
 import type { SalonRow } from '@/lib/supabase/types';
+import type { Metadata } from 'next';
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+
+  return {
+    manifest: `/${slug}/staff/manifest.webmanifest`,
+  };
+}
 
 /**
  * Staff route group layout.

@@ -2,8 +2,8 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'BookMi',
-    short_name: 'BookMi',
+    name: 'BookMi Partner',
+    short_name: 'BookMi Partner',
     description: 'Salon appointment booking — scan, book, done.',
     start_url: '/sign-in',
     scope: '/',
@@ -13,13 +13,19 @@ export default function manifest(): MetadataRoute.Manifest {
     icons: [
       {
         src: '/icon-192x192.png',
-        sizes: '192x192',
+        sizes: '648x648',
         type: 'image/png',
         purpose: 'maskable',
       },
       {
         src: '/icon-512x512.png',
-        sizes: '512x512',
+        sizes: '648x648',
+        type: 'image/png',
+        purpose: 'any',
+      },
+      {
+        src: '/mobile-icon.png',
+        sizes: '1080x1080',
         type: 'image/png',
         purpose: 'any',
       },
