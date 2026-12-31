@@ -1,44 +1,50 @@
 -- ============================================================
--- BookMi — WhatsApp Appointment Reminders Migration
--- Run this in the Supabase SQL Editor.
+-- BookMi — WhatsApp Appointment Reminders & Thank-You Migration
+-- Run this in the Production Supabase SQL Editor.
+-- (If you already ran the older 1h+15m migration in Dev, run
+--  database/migration_whatsapp_thankyou.sql in Dev instead.)
 -- ============================================================
 
--- 1. Add reminder state tracking columns to appointments
+-- 1. Add reminder & thank-you state tracking columns to appointments
 ALTER TABLE appointments
-  ADD COLUMN IF NOT EXISTS reminder_1h_status text NOT NULL DEFAULT 'pending'
-    CHECK (reminder_1h_status IN ('pending', 'processing', 'sent', 'skipped', 'failed')),
-  ADD COLUMN IF NOT EXISTS reminder_1h_sent_at timestamptz,
   ADD COLUMN IF NOT EXISTS reminder_15m_status text NOT NULL DEFAULT 'pending'
     CHECK (reminder_15m_status IN ('pending', 'processing', 'sent', 'skipped', 'failed')),
-  ADD COLUMN IF NOT EXISTS reminder_15m_sent_at timestamptz;
+  ADD COLUMN IF NOT EXISTS reminder_15m_sent_at timestamptz,
+  ADD COLUMN IF NOT EXISTS thankyou_status text NOT NULL DEFAULT 'pending'
+    CHECK (thankyou_status IN ('pending', 'processing', 'sent', 'skipped', 'failed')),
+  ADD COLUMN IF NOT EXISTS thankyou_sent_at timestamptz;
 
 -- 2. Backfill existing appointments so historical, cancelled, or imminent rows are skipped
 UPDATE appointments
-SET
-  reminder_1h_status = 'skipped',
-  reminder_15m_status = 'skipped'
-WHERE status = 'cancelled'
-   OR slot_start <= now() + interval '20 minutes';
+SET reminder_15m_status = 'skipped'
+WHERE reminder_15m_status = 'pending'
+  AND (
+    status = 'cancelled'
+    OR slot_start <= now() + interval '20 minutes'
+  );
 
 UPDATE appointments
-SET reminder_1h_status = 'skipped'
-WHERE reminder_1h_status = 'pending'
-  AND slot_start <= now() + interval '65 minutes';
+SET thankyou_status = 'skipped'
+WHERE thankyou_status = 'pending'
+  AND (
+    status = 'cancelled'
+    OR slot_end <= now()
+  );
 
--- 3. Partial indexes for fast index-only due-reminder checks
-CREATE INDEX IF NOT EXISTS idx_appointments_reminder_1h
-  ON appointments (slot_start)
-  WHERE status IN ('pending', 'confirmed') AND reminder_1h_status = 'pending';
-
+-- 3. Partial indexes for fast index-only due checks
 CREATE INDEX IF NOT EXISTS idx_appointments_reminder_15m
   ON appointments (slot_start)
   WHERE status IN ('pending', 'confirmed') AND reminder_15m_status = 'pending';
+
+CREATE INDEX IF NOT EXISTS idx_appointments_thankyou
+  ON appointments (slot_end)
+  WHERE status IN ('pending', 'confirmed') AND thankyou_status = 'pending';
 
 -- 4. Enable pg_cron and pg_net (available on Supabase Free Plan)
 CREATE EXTENSION IF NOT EXISTS pg_cron;
 CREATE EXTENSION IF NOT EXISTS pg_net;
 
--- 5. Schedule 1-minute reminder trigger (ONLY hits Next.js API when due rows exist)
+-- 5. Schedule 1-minute notification trigger (ONLY hits Next.js API when due rows exist)
 -- IMPORTANT: Replace YOUR_APP_URL (e.g. https://bookmi.sablemesa.in) and YOUR_CRON_SECRET
 -- with your real production URL and CRON_SECRET env var before running this section.
 DO $$
@@ -59,9 +65,9 @@ SELECT cron.schedule(
       FROM public.appointments
       WHERE status IN ('pending', 'confirmed')
         AND (
-          (reminder_1h_status = 'pending' AND slot_start > now() + interval '20 minutes' AND slot_start <= now() + interval '60 minutes')
-          OR
           (reminder_15m_status = 'pending' AND slot_start > now() AND slot_start <= now() + interval '15 minutes')
+          OR
+          (thankyou_status = 'pending' AND slot_end <= now() AND slot_end > now() - interval '2 hours')
         )
     ) THEN
       PERFORM net.http_post(

@@ -4,7 +4,9 @@ import { after } from 'next/server';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { requireStaffSession } from '@/lib/staff-session';
 import {
+  computeInitialReminder15mState,
   computeInitialReminderStates,
+  computeInitialThankYouState,
   sendAppointmentWhatsAppNotification,
   skipPendingReminders,
 } from '@/lib/appointment-notifications';
@@ -124,7 +126,7 @@ export async function createStaffAppointment(
     throw new Error('You already have an appointment at this time — please choose a different time.');
   }
 
-  const reminderStates = computeInitialReminderStates(input.slotStart);
+  const reminderStates = computeInitialReminderStates(input.slotStart, input.slotEnd);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: apptData, error } = await (supabase as any)
     .from('appointments')
@@ -312,7 +314,13 @@ export async function updateStaffAppointmentDetails(
     input.slotStart &&
     new Date(input.slotStart).getTime() !== new Date(existing.slot_start).getTime()
   ) {
-    Object.assign(updates, computeInitialReminderStates(input.slotStart));
+    Object.assign(updates, computeInitialReminder15mState(input.slotStart));
+  }
+  if (
+    input.slotEnd &&
+    new Date(input.slotEnd).getTime() !== new Date(existing.slot_end).getTime()
+  ) {
+    Object.assign(updates, computeInitialThankYouState(input.slotEnd));
   }
   if (input.notes !== undefined) updates.notes = input.notes;
 

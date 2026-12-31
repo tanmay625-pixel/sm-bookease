@@ -6,35 +6,34 @@ import type { ReminderStatus } from '@/lib/supabase/types';
 export type AppointmentNotificationKind =
   | 'booking_received'
   | 'appointment_confirmed'
-  | 'reminder_1h'
-  | 'reminder_15m';
+  | 'reminder_15m'
+  | 'thank_you';
 
 type ReminderStatePatch = {
-  reminder_1h_status: ReminderStatus;
-  reminder_1h_sent_at: string | null;
   reminder_15m_status: ReminderStatus;
   reminder_15m_sent_at: string | null;
+  thankyou_status: ReminderStatus;
+  thankyou_sent_at: string | null;
 };
 
 type AppointmentNotificationRow = {
   id: string;
   salon_id: string;
   slot_start: string;
+  slot_end: string;
   status: 'pending' | 'confirmed' | 'cancelled';
   customers: { name: string | null; phone: string } | null;
-  salons: { name: string; time_format: '12h' | '24h' | null } | null;
+  salons: { name: string; slug: string; time_format: '12h' | '24h' | null } | null;
   services: { name: string } | null;
   appointment_services: { services: { name: string } | null }[] | null;
 };
 
 const APPOINTMENT_SELECT =
-  'id, salon_id, slot_start, status, customers(name, phone), salons(name, time_format), services(name), appointment_services(services(name))';
+  'id, salon_id, slot_start, slot_end, status, customers(name, phone), salons(name, slug, time_format), services(name), appointment_services(services(name))';
 
-const ONE_HOUR_SKIP_LEAD_MS = 65 * 60_000;
 const FIFTEEN_MIN_SKIP_LEAD_MS = 20 * 60_000;
-const ONE_HOUR_WINDOW_MIN_MS = 20 * 60_000;
-const ONE_HOUR_WINDOW_MAX_MS = 60 * 60_000;
 const FIFTEEN_MIN_WINDOW_MAX_MS = 15 * 60_000;
+const THANK_YOU_WINDOW_MAX_AGE_MS = 2 * 60 * 60_000;
 const CRON_BATCH_LIMIT = 25;
 
 function getTemplateNames() {
@@ -44,6 +43,8 @@ function getTemplateNames() {
       process.env.WHATSAPP_TEMPLATE_APPOINTMENT_CONFIRMED || 'appointment_confirmed',
     appointmentReminder:
       process.env.WHATSAPP_TEMPLATE_APPOINTMENT_REMINDER || 'appointment_reminder',
+    appointmentThankYou:
+      process.env.WHATSAPP_TEMPLATE_APPOINTMENT_THANK_YOU || 'appointment_completed',
   };
 }
 
@@ -127,9 +128,7 @@ async function dispatchForRow(
         appt.salon_id
       );
     }
-    case 'reminder_1h':
     case 'reminder_15m': {
-      const leadLabel = kind === 'reminder_1h' ? '1 hour' : '15 minutes';
       return sendWhatsAppMessage(
         appt.customers.phone,
         templates.appointmentReminder,
@@ -138,34 +137,91 @@ async function dispatchForRow(
           customerName,
           salonName,
           serviceName,
-          leadLabel,
+          '15 minutes',
           formatSlotTimeOnly(appt.slot_start, timeFormat),
         ],
         appt.salon_id
+      );
+    }
+    case 'thank_you': {
+      const salonSlug = appt.salons?.slug?.trim().replace(/^\/+/, '');
+      if (!salonSlug) {
+        return { success: false, error: 'Salon slug missing' };
+      }
+
+      const bookingSuffix = `${salonSlug}/book`;
+      return sendWhatsAppMessage(
+        appt.customers.phone,
+        templates.appointmentThankYou,
+        'en',
+        [customerName, salonName, serviceName, bookingSuffix],
+        appt.salon_id,
+        {
+          components: [
+            {
+              type: 'body',
+              parameters: [
+                { type: 'text', text: customerName },
+                { type: 'text', text: salonName },
+                { type: 'text', text: serviceName },
+              ],
+            },
+            {
+              type: 'button',
+              sub_type: 'url',
+              index: '0',
+              parameters: [{ type: 'text', text: bookingSuffix }],
+            },
+          ],
+        }
       );
     }
   }
 }
 
 /**
- * Computes initial reminder states when an appointment is created or rescheduled.
- * Short-notice bookings skip reminder windows that have already passed (or would
- * fire immediately after booking).
+ * Computes initial 15-minute reminder state when slotStart is set or changed.
+ * Short-notice bookings skip the 15-minute window if it has already passed.
  */
-export function computeInitialReminderStates(slotStart: Date | string): ReminderStatePatch {
-  const slotMs = new Date(slotStart).getTime();
-  const leadMs = slotMs - Date.now();
-
+export function computeInitialReminder15mState(
+  slotStart: Date | string
+): Pick<ReminderStatePatch, 'reminder_15m_status' | 'reminder_15m_sent_at'> {
+  const leadMs = new Date(slotStart).getTime() - Date.now();
   return {
-    reminder_1h_status: leadMs <= ONE_HOUR_SKIP_LEAD_MS ? 'skipped' : 'pending',
-    reminder_1h_sent_at: null,
     reminder_15m_status: leadMs <= FIFTEEN_MIN_SKIP_LEAD_MS ? 'skipped' : 'pending',
     reminder_15m_sent_at: null,
   };
 }
 
 /**
- * Marks any pending reminders on an appointment as skipped (e.g. on cancellation).
+ * Computes initial post-visit thank-you state when slotEnd is set or changed.
+ */
+export function computeInitialThankYouState(
+  slotEnd: Date | string
+): Pick<ReminderStatePatch, 'thankyou_status' | 'thankyou_sent_at'> {
+  const endMs = new Date(slotEnd).getTime();
+  return {
+    thankyou_status: endMs <= Date.now() ? 'skipped' : 'pending',
+    thankyou_sent_at: null,
+  };
+}
+
+/**
+ * Computes initial reminder & thank-you states when an appointment is created.
+ */
+export function computeInitialReminderStates(
+  slotStart: Date | string,
+  slotEnd: Date | string
+): ReminderStatePatch {
+  return {
+    ...computeInitialReminder15mState(slotStart),
+    ...computeInitialThankYouState(slotEnd),
+  };
+}
+
+/**
+ * Marks any pending reminders or thank-you messages on an appointment as skipped
+ * (e.g. on cancellation).
  */
 export async function skipPendingReminders(appointmentId: string): Promise<void> {
   const supabase = createServiceSupabaseClient();
@@ -175,14 +231,14 @@ export async function skipPendingReminders(appointmentId: string): Promise<void>
   await Promise.all([
     db
       .from('appointments')
-      .update({ reminder_1h_status: 'skipped' })
-      .eq('id', appointmentId)
-      .eq('reminder_1h_status', 'pending'),
-    db
-      .from('appointments')
       .update({ reminder_15m_status: 'skipped' })
       .eq('id', appointmentId)
       .eq('reminder_15m_status', 'pending'),
+    db
+      .from('appointments')
+      .update({ thankyou_status: 'skipped' })
+      .eq('id', appointmentId)
+      .eq('thankyou_status', 'pending'),
   ]);
 }
 
@@ -217,9 +273,10 @@ export async function sendAppointmentWhatsAppNotification(
 }
 
 async function processWindow(params: {
-  windowKind: 'reminder_1h' | 'reminder_15m';
-  statusColumn: 'reminder_1h_status' | 'reminder_15m_status';
-  sentAtColumn: 'reminder_1h_sent_at' | 'reminder_15m_sent_at';
+  windowKind: 'reminder_15m' | 'thank_you';
+  timeColumn: 'slot_start' | 'slot_end';
+  statusColumn: 'reminder_15m_status' | 'thankyou_status';
+  sentAtColumn: 'reminder_15m_sent_at' | 'thankyou_sent_at';
   minIso: string;
   maxIso: string;
 }): Promise<{ claimed: number; sent: number; failed: number }> {
@@ -232,9 +289,9 @@ async function processWindow(params: {
     .select('id')
     .in('status', ['pending', 'confirmed'])
     .eq(params.statusColumn, 'pending')
-    .gt('slot_start', params.minIso)
-    .lte('slot_start', params.maxIso)
-    .order('slot_start', { ascending: true })
+    .gt(params.timeColumn, params.minIso)
+    .lte(params.timeColumn, params.maxIso)
+    .order(params.timeColumn, { ascending: true })
     .limit(CRON_BATCH_LIMIT);
 
   if (selectError) {
@@ -305,61 +362,64 @@ async function processWindow(params: {
 }
 
 /**
- * Sweeps overdue pending reminders to 'skipped', then atomically claims and
- * delivers due 1-hour and 15-minute WhatsApp reminders.
+ * Sweeps overdue pending notifications to 'skipped', then atomically claims and
+ * delivers due 15-minute reminders and post-visit thank-you WhatsApp messages.
  */
 export async function processDueAppointmentReminders(): Promise<{
-  reminder1h: { claimed: number; sent: number; failed: number };
   reminder15m: { claimed: number; sent: number; failed: number };
+  thankYou: { claimed: number; sent: number; failed: number };
 }> {
   const supabase = createServiceSupabaseClient();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = supabase as any;
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
-  const min1hIso = new Date(nowMs + ONE_HOUR_WINDOW_MIN_MS).toISOString();
-  const max1hIso = new Date(nowMs + ONE_HOUR_WINDOW_MAX_MS).toISOString();
   const max15mIso = new Date(nowMs + FIFTEEN_MIN_WINDOW_MAX_MS).toISOString();
+  const minThankYouIso = new Date(nowMs - THANK_YOU_WINDOW_MAX_AGE_MS).toISOString();
 
   // Expire missed pending windows cleanly so old rows never accumulate
-  const [expire1hRes, expire15mRes] = await Promise.all([
-    db
-      .from('appointments')
-      .update({ reminder_1h_status: 'skipped' })
-      .in('status', ['pending', 'confirmed'])
-      .eq('reminder_1h_status', 'pending')
-      .lte('slot_start', min1hIso),
+  const [expire15mRes, expireThankYouRes] = await Promise.all([
     db
       .from('appointments')
       .update({ reminder_15m_status: 'skipped' })
       .in('status', ['pending', 'confirmed'])
       .eq('reminder_15m_status', 'pending')
       .lte('slot_start', nowIso),
+    db
+      .from('appointments')
+      .update({ thankyou_status: 'skipped' })
+      .in('status', ['pending', 'confirmed'])
+      .eq('thankyou_status', 'pending')
+      .lte('slot_end', minThankYouIso),
   ]);
 
-  if (expire1hRes.error) {
-    throw new Error(`[processDueAppointmentReminders] 1h sweep failed: ${expire1hRes.error.message}`);
-  }
   if (expire15mRes.error) {
     throw new Error(`[processDueAppointmentReminders] 15m sweep failed: ${expire15mRes.error.message}`);
   }
+  if (expireThankYouRes.error) {
+    throw new Error(
+      `[processDueAppointmentReminders] thank-you sweep failed: ${expireThankYouRes.error.message}`
+    );
+  }
 
-  const [reminder1h, reminder15m] = await Promise.all([
-    processWindow({
-      windowKind: 'reminder_1h',
-      statusColumn: 'reminder_1h_status',
-      sentAtColumn: 'reminder_1h_sent_at',
-      minIso: min1hIso,
-      maxIso: max1hIso,
-    }),
+  const [reminder15m, thankYou] = await Promise.all([
     processWindow({
       windowKind: 'reminder_15m',
+      timeColumn: 'slot_start',
       statusColumn: 'reminder_15m_status',
       sentAtColumn: 'reminder_15m_sent_at',
       minIso: nowIso,
       maxIso: max15mIso,
     }),
+    processWindow({
+      windowKind: 'thank_you',
+      timeColumn: 'slot_end',
+      statusColumn: 'thankyou_status',
+      sentAtColumn: 'thankyou_sent_at',
+      minIso: minThankYouIso,
+      maxIso: nowIso,
+    }),
   ]);
 
-  return { reminder1h, reminder15m };
+  return { reminder15m, thankYou };
 }

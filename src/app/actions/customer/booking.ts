@@ -402,7 +402,7 @@ export async function createAppointmentAsCustomer(
   }
 
   // ── Insert appointment ────────────────────────────────────────────────────
-  const reminderStates = computeInitialReminderStates(slotStart);
+  const reminderStates = computeInitialReminderStates(slotStart, slotEnd);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: appointmentData, error: apptError } = await (supabase as any)
     .from('appointments')
