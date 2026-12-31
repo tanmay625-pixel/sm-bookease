@@ -3,7 +3,13 @@
 import { after } from 'next/server';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { requireStaffSession } from '@/lib/staff-session';
-import { sendWhatsAppMessage } from '@/lib/whatsapp';
+import {
+  computeInitialReminder15mState,
+  computeInitialReminderStates,
+  computeInitialThankYouState,
+  sendAppointmentWhatsAppNotification,
+  skipPendingReminders,
+} from '@/lib/appointment-notifications';
 import { findConflictingStaffIds } from '@/lib/availability';
 import { notifySalonMutation } from '@/lib/realtime/notify';
 import type { CustomerRow, ServiceRow, StaffRow } from '@/lib/supabase/types';
@@ -120,6 +126,7 @@ export async function createStaffAppointment(
     throw new Error('You already have an appointment at this time — please choose a different time.');
   }
 
+  const reminderStates = computeInitialReminderStates(input.slotStart, input.slotEnd);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: apptData, error } = await (supabase as any)
     .from('appointments')
@@ -133,6 +140,7 @@ export async function createStaffAppointment(
       notes: input.notes ?? null,
       status: 'pending',
       created_by: `staff:${session.staffId}`,
+      ...reminderStates,
     })
     .select()
     .single();
@@ -179,16 +187,16 @@ export async function updateStaffAppointmentStatus(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: existingData } = await (supabase as any)
     .from('appointments')
-    .select('*, customers(*), services(*)')
+    .select('id, salon_id, staff_id, customer_id')
     .eq('id', appointmentId)
     .eq('staff_id', session.staffId)       // STRICT: own appointments only
     .eq('salon_id', session.salonId)
     .single();
 
-  const existing = existingData as (AppointmentRow & {
-    customers: CustomerRow | null;
-    services: { name: string } | null;
-  }) | null;
+  const existing = existingData as Pick<
+    AppointmentRow,
+    'id' | 'salon_id' | 'staff_id' | 'customer_id'
+  > | null;
 
   if (!existing) throw new Error('Appointment not found or not assigned to you.');
 
@@ -200,29 +208,19 @@ export async function updateStaffAppointmentStatus(
 
   if (error) throw new Error(`Failed to update appointment status: ${error.message}`);
 
+  if (status === 'cancelled') {
+    await skipPendingReminders(appointmentId);
+  }
+
   // Send WhatsApp confirmation asynchronously after returning the action response
   if (status === 'confirmed') {
-    const customer = existing.customers as CustomerRow | null;
-    if (customer?.phone) {
-      after(async () => {
-        await sendWhatsAppMessage(
-          customer.phone,
-          'appointment_confirmed',
-          'en',
-          [
-            customer.name || 'Client',
-            new Date(existing.slot_start).toLocaleString('en-IN', {
-              timeZone: 'Asia/Kolkata',
-              dateStyle: 'medium',
-              timeStyle: 'short',
-            }),
-          ],
-          existing.salon_id
-        ).catch((err) => {
+    after(async () => {
+      await sendAppointmentWhatsAppNotification(appointmentId, 'appointment_confirmed').catch(
+        (err) => {
           console.error('[updateStaffAppointmentStatus] WhatsApp send failed:', err);
-        });
-      });
-    }
+        }
+      );
+    });
   }
 
   await notifySalonMutation({
@@ -312,6 +310,18 @@ export async function updateStaffAppointmentDetails(
   if (input.serviceIds && input.serviceIds.length > 0) updates.service_id = input.serviceIds[0];
   if (input.slotStart) updates.slot_start = input.slotStart;
   if (input.slotEnd) updates.slot_end = input.slotEnd;
+  if (
+    input.slotStart &&
+    new Date(input.slotStart).getTime() !== new Date(existing.slot_start).getTime()
+  ) {
+    Object.assign(updates, computeInitialReminder15mState(input.slotStart));
+  }
+  if (
+    input.slotEnd &&
+    new Date(input.slotEnd).getTime() !== new Date(existing.slot_end).getTime()
+  ) {
+    Object.assign(updates, computeInitialThankYouState(input.slotEnd));
+  }
   if (input.notes !== undefined) updates.notes = input.notes;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

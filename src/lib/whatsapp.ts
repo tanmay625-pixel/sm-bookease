@@ -41,6 +41,18 @@ type TemplateComponent = {
  * /message_templates Graph API endpoint. Going direct (no BSP) means no
  * BSP subscription fee but also no BSP dashboard for template management.
  */
+/**
+ * Normalizes a phone number into E.164 digits (without '+') for Meta Cloud API.
+ * Walk-in customer records may store 10-digit Indian numbers, while customer OTP
+ * sessions store 12-digit `91...` numbers.
+ */
+export function formatWhatsAppRecipient(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length === 11 && digits.startsWith('0')) return `91${digits.slice(1)}`;
+  return digits;
+}
+
 export async function sendWhatsAppMessage(
   to: string,
   templateName: string,
@@ -54,13 +66,20 @@ export async function sendWhatsAppMessage(
 ): Promise<{ success: boolean; messageId?: string; error?: string }> {
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
   const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+  const cleanTo = formatWhatsAppRecipient(to);
 
-  if (!phoneNumberId || !accessToken) {
-    console.error('[WhatsApp] Missing env vars: WHATSAPP_PHONE_NUMBER_ID or WHATSAPP_ACCESS_TOKEN');
-    return { success: false, error: 'WhatsApp not configured' };
+  if (!cleanTo) {
+    return { success: false, error: 'Missing recipient phone number' };
   }
 
-  const cleanTo = to.replace(/\D/g, '');
+  if (!phoneNumberId || !accessToken) {
+    if (process.env.NODE_ENV === 'development') {
+      console.log(`[DEV WhatsApp] -> ${cleanTo} | template=${templateName} | params=${JSON.stringify(params)}`);
+    } else {
+      console.error('[WhatsApp] Missing env vars: WHATSAPP_PHONE_NUMBER_ID or WHATSAPP_ACCESS_TOKEN');
+    }
+    return { success: false, error: 'WhatsApp not configured' };
+  }
 
   let components: TemplateComponent[];
 
